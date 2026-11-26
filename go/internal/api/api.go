@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -98,6 +99,35 @@ func (c *Client) note(m string) {
 	}
 }
 
+// APIKeyRevokedMsg starts the message for a key the portal no longer accepts. The portal keeps ONE
+// key per account and answers 401 api_key_revoked to any other: a newer key was made elsewhere
+// (another computer, the portal's profile page), or this one was revoked. Creating yet another
+// key would stop that one too, so copying it comes first. Same text as bin/isardvdi.
+const APIKeyRevokedMsg = "The portal no longer accepts this API key: a newer key was made for your account (it keeps only one)."
+
+// APIKeyRejected is what to tell the user about a 401 for an API key, from the response body.
+func APIKeyRejected(body []byte) string {
+	if errorCode(body) == "api_key_revoked" {
+		return APIKeyRevokedMsg + `
+It was made on another computer or in the portal's profile page, or this key was revoked.
+Copy the current key from the computer that has it: isardvdi apikey pull
+Or make a new one here; that stops the copies on your other devices (the phone app's too):
+    isardvdi apikey create --from-browser`
+	}
+	return "API key rejected (HTTP 401). Create a new one with: isardvdi apikey create --from-browser"
+}
+
+// errorCode is the description_code of an IsardVDI error body, or "".
+func errorCode(body []byte) string {
+	var e struct {
+		Code string `json:"description_code"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return ""
+	}
+	return e.Code
+}
+
 // Call sends one request and returns the body of a 2xx answer. With a login token it retries
 // once after a 401. body may be nil.
 func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
@@ -121,7 +151,7 @@ func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
 			}
 		}
 		if status == 401 && c.Creds.Kind() == APIKey {
-			return nil, errors.New("API key rejected (HTTP 401). Create a new one with: isardvdi apikey create --from-browser")
+			return nil, errors.New(APIKeyRejected(out))
 		}
 		if status == 401 && attempt == 1 {
 			c.note("JWT rejected - refreshing and retrying...")

@@ -298,9 +298,11 @@ Then from Linux: `isardvdi ssh <desktop> -l Administrator`. The default shell is
   another user, and fixes looser permissions when it starts.
 - On a shared computer, run `isardvdi forget` when you leave: it deletes the API key (and the
   server's record of it), the token, the VPN config and the Microsoft sign-in.
-- IsardVDI does not check API keys against its stored record, so `isardvdi apikey revoke` only
-  deletes the local key and that record: a leaked copy keeps working until it expires, which is
-  why keys last 90 days and renew themselves. Prefer a shorter `--days` on shared machines.
+- IsardVDI accepts only the key it has on record for your account (since November 2026), so
+  `isardvdi apikey revoke` stops every copy of the key, and creating a new key anywhere stops the
+  old one on all your devices. A rejected key is reported as replaced (`api_key_revoked`): copy the
+  current one with `isardvdi apikey pull` instead of creating another. Prefer a shorter `--days` on
+  shared machines.
 - **What comes from the server is checked before use.** Before `sudo wg-quick` runs the VPN
   config as root, the CLI refuses any setting IsardVDI doesn't send to users (`PostUp` and other
   command hooks, `DNS`, and any network that isn't a private IPv4 network of /16 or smaller or that

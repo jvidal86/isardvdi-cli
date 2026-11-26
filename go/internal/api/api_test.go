@@ -130,6 +130,25 @@ func TestAPIKeyAndPortalTokenAreNotRetried(t *testing.T) {
 	}
 }
 
+// The portal keeps one key per account: a key replaced by a newer one is answered with
+// api_key_revoked, and the advice is to copy the current key, not to create yet another.
+func TestRevokedAPIKey(t *testing.T) {
+	revoked := `{"error":"unauthorized","msg":"Unauthorized","description_code":"api_key_revoked"}`
+	cl, _ := client(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, revoked, 401) }, &creds{kind: APIKey, tokens: []string{"K"}})
+	_, err := cl.Call("GET", "/x", nil)
+	if err == nil || !strings.HasPrefix(err.Error(), APIKeyRevokedMsg) || !strings.Contains(err.Error(), "isardvdi apikey pull") {
+		t.Errorf("revoked: %v", err)
+	}
+	if strings.Contains(err.Error(), "Unauthorized") {
+		t.Errorf("server text echoed: %v", err)
+	}
+	for _, body := range []string{`{"description_code":"token_expired"}`, "<html>no</html>", ""} {
+		if got := APIKeyRejected([]byte(body)); !strings.HasPrefix(got, "API key rejected (HTTP 401)") {
+			t.Errorf("body %q: %q", body, got)
+		}
+	}
+}
+
 func TestPortalTokenRejectedOn403Too(t *testing.T) {
 	cl, _ := client(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 403) }, &creds{kind: Portal, tokens: []string{"K"}})
 	if _, err := cl.Call("GET", "/x", nil); err == nil || !strings.Contains(err.Error(), "browser token") {

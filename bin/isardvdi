@@ -338,7 +338,7 @@ api_call() {
 Copy a fresh cookie value right before pasting and retry."
         fi
         if [[ "$status" == "401" ]] && using_apikey; then
-            die "API key rejected (HTTP 401). Create a new one with: isardvdi apikey create --from-browser"
+            die "$(apikey_rejected "$body")"
         fi
         if [[ "$status" == "401" && $attempt -eq 1 ]]; then
             err "JWT rejected — refreshing and retrying..."
@@ -370,6 +370,24 @@ api_get() { api_call GET "$1"; }
 # The description_code of an API error message (as api_call prints it), or nothing.
 api_error_code() {
     grep -oE '"description_code": ?"[a-z_]+"' <<< "$1" | grep -oE '[a-z_]+"$' | tr -d '"' || true
+}
+
+# What to say when the portal refuses the API key (HTTP 401, response body $1). The portal keeps
+# ONE key per account and answers api_key_revoked to any other: a newer key was made somewhere
+# (another computer, the portal's profile page), or this one was revoked. Creating yet another key
+# here would stop that one too, so copying it comes first. The first line stands alone: it is
+# what 'schedule run' logs.
+APIKEY_REVOKED_MSG="The portal no longer accepts this API key: a newer key was made for your account (it keeps only one)."
+apikey_rejected() {
+    if [[ $(api_error_code "$1") == api_key_revoked ]]; then
+        printf '%s\n' "$APIKEY_REVOKED_MSG
+It was made on another computer or in the portal's profile page, or this key was revoked.
+Copy the current key from the computer that has it: isardvdi apikey pull
+Or make a new one here; that stops the copies on your other devices (the phone app's too):
+    isardvdi apikey create --from-browser"
+    else
+        printf '%s\n' "API key rejected (HTTP 401). Create a new one with: isardvdi apikey create --from-browser"
+    fi
 }
 
 list_desktops_json() { api_get "/api/v4/items/desktops" | jq '.desktops'; }
@@ -2434,8 +2452,8 @@ sched_run() {
         fi
     else
         # The log keeps the cause (server text, sanitized); the notification only text of ours.
-        sched_log "$name" "FAILED: $(printf '%s\n' "$out" | tail -n 1)"
-        sched_notify "$name" "FAILED to start the desktops. See: isardvdi schedule list" critical
+        sched_log "$name" "FAILED: $(sched_cause "$out")"
+        sched_notify "$name" "FAILED to start the desktops. $(sched_hint "$out")" critical
         exit 1
     fi
 }
@@ -2453,6 +2471,34 @@ sched_minutes_late() {
         (( d < best )) && best=$d
     done < <(jq -r '.slots[]' <<< "$s")
     echo "$best"
+}
+
+# The one line a failed run's log entry keeps: the first line of a known message of ours (the rest
+# says what to do), else the last line (where the CLI's own error ends up).
+sched_cause() {
+    local out="$1" line
+    for line in "$APIKEY_REVOKED_MSG" "The API key is in the system keyring, which can't be read now"; do
+        if [[ "$out" == *"$line"* ]]; then
+            printf '%s\n' "$out" | grep -F -m 1 "$line"
+            return
+        fi
+    done
+    printf '%s\n' "$out" | tail -n 1
+}
+
+# What a failure notification says to do: only text of ours (notifications can render markup).
+sched_hint() {
+    case "$1" in
+        *"$APIKEY_REVOKED_MSG"*)
+            echo "The portal no longer accepts the API key (a newer one was made). Copy it from the device that has it: isardvdi apikey pull, or isardvdi apikey create --from-browser here." ;;
+        *"API key rejected"*|*"API key has expired"*)
+            echo "The API key no longer works: isardvdi apikey create --from-browser" ;;
+        *"keyring, which can't be read now"*)
+            echo "The keyring holding the API key is locked: unlock it (KeePassXC)." ;;
+        *"network error"*|*"HTTP 000"*)
+            echo "No connection to the portal." ;;
+        *)  echo "See: isardvdi schedule list" ;;
+    esac
 }
 
 sched_log() {
@@ -2767,6 +2813,9 @@ cmd_apikey() {
             echo "API key saved in $(secret_where apikey "$APIKEY_FILE"); valid until $(fmt_epoch "$(jwt_exp "$key")")."
             echo "The CLI no longer signs in, so it won't log your browser out. In its last"
             echo "$RENEW_DAYS days it renews itself whenever the portal is open in your browser."
+            echo "The portal keeps one key per account: any older key, on your other devices too, no longer"
+            echo "works. Give them this one: 'isardvdi apikey pull' on the other computer, 'isardvdi apikey qr'"
+            echo "for the phone app. Don't create a key there: that would stop this one."
             ;;
         status)
             load_config
