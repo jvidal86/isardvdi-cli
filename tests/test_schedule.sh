@@ -27,6 +27,7 @@ using_apikey() { return 0; }
 sleep() { :; }
 # Notifications are recorded, never shown on the desktop running the tests.
 sched_notify() { printf '%s|%s|%s\n' "$1" "$2" "$3" >> "$T/notify"; }
+ntfy_push() { printf '%s|%s|%s\n' "$1" "$2" "$3" >> "$T/push"; }
 run() { rm -f "$T/calls" "$T/sysctl"; ( set -e; "$@" ) >"$T/out" 2>&1; rc=$?; }
 
 echo "== 1 times"
@@ -113,10 +114,11 @@ check "the log keeps a few lines" '[[ $(wc -l < "$SCHED_LOG") -ge 5 ]]'
 echo "== 5 robustness (review findings)"
 api_call() { echo "$1 $2 ${3:-}" >> "$T/calls"; echo '{}'; }
 cmd_schedule enable aso >/dev/null 2>&1
-rm -f "$SCHED_LOG" "$T/notify"
+rm -f "$SCHED_LOG" "$T/notify" "$T/push"
 STATE=Stopped
 run cmd_schedule run aso
 check "first run ever (no log file yet): exit 0, logged, notified" '[[ $rc == 0 ]] && [[ -s "$SCHED_LOG" ]] && grep -q "|normal$" "$T/notify"'
+check "a run that worked: no push" '[[ ! -e "$T/push" ]]'
 date() { if [[ "$1" == +%u ]]; then echo 2; elif [[ "$1" == +%H ]]; then echo 16; elif [[ "$1" == +%M ]]; then echo 30; else command date "$@"; fi; }
 run cmd_schedule run aso --from-timer
 check "from the timer 92 min late (woke from sleep): skipped, nothing sent" '[[ $rc == 0 && ! -e "$T/calls" ]] && tail -n 1 "$SCHED_LOG" | grep -q "skipped: 92 min"'
@@ -142,16 +144,19 @@ echo 0 > "$T/tries"
 run cmd_schedule run aso
 check "by hand: no retry, fails at once" '[[ $rc != 0 && $(cat "$T/tries") == 1 ]]'
 check "network down: logged FAILED with the cause" 'tail -n 1 "$SCHED_LOG" | grep -q "FAILED: HTTP 000"'
+check "... and pushed to the phone, with the cause" 'grep -q "^IsardVDI: aso|FAILED to start the desktops. No connection to the portal.|high$" "$T/push"'
 list_deployments_json() { echo "[{\"id\":\"$D1\",\"name\":\"win server 25 Unique SID\",\"total_desktops\":10}]"; }
 rm -f "$T/notify"
 run cmd_schedule run aso
 check "a deployment deleted on the server: the other still starts" '[[ $rc == 0 ]] && grep -q "desktop/$S1/start" "$T/calls"'
 check "... logged PARTIAL with its name, critical notification" 'tail -n 1 "$SCHED_LOG" | grep -q "PARTIAL: .*Windows 11 uniquie SID ASIX2" && grep -q "|critical$" "$T/notify"'
+check "... and pushed, without the deployment's name" '[[ "$(tail -n 1 "$T/push")" == "IsardVDI: aso|Some desktops did not start. See: isardvdi schedule list|high" ]]'
 list_deployments_json() { echo "[{\"id\":\"$D1\",\"name\":\"win server 25 Unique SID\",\"total_desktops\":10},{\"id\":\"$D2\",\"name\":\"Windows 11 uniquie SID ASIX2\",\"total_desktops\":10}]"; }
 api_call() { echo "$1 $2" >> "$T/calls"; echo 'HTTP 500 <a href="https://evil.example">Sign in again</a>' >&2; return 75; }
 rm -f "$T/notify"
 run cmd_schedule run aso
 check "server text never reaches the notification" '[[ $rc != 0 ]] && ! grep -q "evil" "$T/notify" && grep -q "FAILED to start" "$T/notify"'
+check "server text never reaches the push" '! grep -q "evil" "$T/push"'
 api_call() { echo "$1 $2 ${3:-}" >> "$T/calls"; echo '{}'; }
 # One desktop refused, one started: PARTIAL, decided from the SUMMARY line, never shown.
 cmd_schedule edit aso --group asix2 >/dev/null 2>&1

@@ -34,6 +34,9 @@ SCHED_FILE="$CONF_DIR/schedules.json"
 SCHED_LOG="$CONF_DIR/schedule.log"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SCHED_NAME_RE='^[a-z0-9][a-z0-9-]{0,31}$'
+# Phone pushes for class starts that failed, through ntfy (https://ntfy.sh): NTFY_URL=https://host/topic
+# and optionally NTFY_TOKEN=tk_..., mode 600. The topic name is a secret (anyone who knows it reads it).
+NTFY_FILE="$CONF_DIR/ntfy.conf"
 DAYS=(Mon Tue Wed Thu Fri Sat Sun)
 # Extra ssh options placed before the destination ('tunnel' sets them), and what to print just
 # before ssh runs, once every check has passed.
@@ -2225,11 +2228,13 @@ cmd_schedule() {
         remove|rm|delete) sched_remove "$@" ;;
         enable|disable)   sched_enable "$sub" "$@" ;;
         run)              sched_run "$@" ;;
+        test-push)        sched_test_push "$@" ;;
         *) die "Usage: isardvdi schedule list [--json]
        isardvdi schedule add NAME --at \"DAY HH:MM\"... --deployment D... [--group G]... [--before MIN]
        isardvdi schedule edit NAME [--at ...]... [--deployment ...]... [--group ...]... [--no-group]
                                    [--before MIN] [--rename NEW]
-       isardvdi schedule remove|enable|disable|run NAME" ;;
+       isardvdi schedule remove|enable|disable|run NAME
+       isardvdi schedule test-push" ;;
     esac
 }
 
@@ -2446,6 +2451,7 @@ sched_run() {
         if [[ "${n_failed:-0}" != 0 || -n "$missing" ]]; then
             sched_log "$name" "PARTIAL: ${msg:-done}$missing"
             sched_notify "$name" "Some desktops did not start. See: isardvdi schedule list" critical
+            ntfy_push "IsardVDI: $name" "Some desktops did not start. See: isardvdi schedule list" high
         else
             sched_log "$name" "ok: ${msg:-done}"
             sched_notify "$name" "${msg:-done}" normal
@@ -2454,6 +2460,7 @@ sched_run() {
         # The log keeps the cause (server text, sanitized); the notification only text of ours.
         sched_log "$name" "FAILED: $(sched_cause "$out")"
         sched_notify "$name" "FAILED to start the desktops. $(sched_hint "$out")" critical
+        ntfy_push "IsardVDI: $name" "FAILED to start the desktops. $(sched_hint "$out")" high
         exit 1
     fi
 }
@@ -2499,6 +2506,46 @@ sched_hint() {
             echo "No connection to the portal." ;;
         *)  echo "See: isardvdi schedule list" ;;
     esac
+}
+
+# ntfy_push TITLE MESSAGE [PRIORITY]. A phone push through ntfy, when $NTFY_FILE exists. Callers pass
+# only text of ours (anyone who learns the topic reads it). The topic and the token go to curl
+# through a config on a file descriptor, never argv (world-readable). curl doesn't follow
+# redirects, so they reach NTFY_URL only. Never fails the caller: the desktop notification and the
+# log still have it.
+ntfy_push() {
+    [[ -f "$NTFY_FILE" ]] || return 0
+    ( private_path "$NTFY_FILE" ) || return 0
+    local url token proto
+    url=$(sed -n 's/^NTFY_URL=//p' "$NTFY_FILE" | tail -n 1 | tr -d "\"' \r")
+    token=$(sed -n 's/^NTFY_TOKEN=//p' "$NTFY_FILE" | tail -n 1 | tr -d "\"' \r")
+    if [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9_-]{1,64}$ ]]; then
+        proto="=https"
+    elif [[ "$url" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?/[A-Za-z0-9_-]{1,64}$ ]]; then
+        proto="=http"
+    else
+        err "ntfy push not sent: NTFY_URL in $NTFY_FILE must be https://HOST/TOPIC (plain http only on localhost)."
+        return 0
+    fi
+    if [[ -n "$token" && ! "$token" =~ ^tk_[A-Za-z0-9]{1,64}$ ]]; then
+        err "ntfy push not sent: NTFY_TOKEN in $NTFY_FILE is not an ntfy token (tk_...)."
+        return 0
+    fi
+    printf '%s' "$2" | timeout --foreground 20 curl -sS -o /dev/null --fail --proto "$proto" --max-time 15 \
+        -K <(printf 'url = "%s"\n' "$url"; [[ -z "$token" ]] || printf 'header = "Authorization: Bearer %s"\n' "$token") \
+        -H "Title: $1" -H "Priority: ${3:-high}" -H "Tags: warning" --data-binary @- 2>/dev/null \
+        || err "ntfy push failed (no connection to the ntfy server?)."
+}
+
+# schedule test-push: what a failed class start sends, to check the phone gets it.
+sched_test_push() {
+    [[ $# -eq 0 ]] || die "Usage: isardvdi schedule test-push"
+    [[ -f "$NTFY_FILE" ]] || die "No $NTFY_FILE. Create it (mode 600) with one line, and subscribe to that topic
+in the ntfy app on your phone:
+    NTFY_URL=https://ntfy.sh/$(hostname -s)-isardvdi-$(head -c 15 /dev/urandom | base32 | tr -d = | tr 'A-Z' 'a-z')"
+    ntfy_push "IsardVDI: test" "Test from $(hostname -s): failed class starts will look like this." default
+    sched_notify test "Test: failed class starts are also pushed to your phone (ntfy)." normal
+    echo "Sent. If the phone shows nothing, check that it subscribes to the topic in $NTFY_FILE."
 }
 
 sched_log() {
@@ -3347,6 +3394,9 @@ COMMANDS
     schedule enable|disable NAME    Switch a schedule on or off (holidays) without losing it.
     schedule remove NAME            Delete a schedule and its timer.
     schedule run NAME               Start its desktops now (what the timer runs).
+    schedule test-push              Send a test push to your phone. A failed (or partial) class
+                                    start is pushed through ntfy when ~/.config/isardvdi-cli/
+                                    ntfy.conf has NTFY_URL=https://ntfy.sh/<secret topic>.
     console <desktop> | <deployment> <student> [--browser|--rdp] [--clipboard] [--no-start]
                                     Open a desktop's console, auto-starting it if needed.
                                     Works for your students' desktops too. Default:

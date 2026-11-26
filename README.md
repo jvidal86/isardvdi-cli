@@ -146,7 +146,7 @@ Chromium's system libraries once on a fresh Ubuntu (the installer offers this: i
 | `students <deployment>` | A deployment's desktops: student, group, state, IP, id |
 | `deployment start\|stop\|extend <deployment>... [--group G]... [-y] [--wait] [--force]` | A whole class at once: every desktop of the deployments (or of a group), after asking |
 | `bastion status\|on\|off <deployment>` / `--desktop <desktop>`, `bastion key [file.pub]` | SSH through IsardVDI's bastion: switch it on per deployment, set your profile key |
-| `schedule list\|add\|edit\|enable\|disable\|remove\|run` | Start deployments a few minutes before each class (systemd timer) |
+| `schedule list\|add\|edit\|enable\|disable\|remove\|run`, `schedule test-push` | Start deployments a few minutes before each class (systemd timer); failures pushed to your phone with ntfy |
 | `web link HOST`, `web pull`, `web push`, `web extension` | One web session on both of your computers (see below) |
 | `web keepalive` | Renew your browser's portal session, so the portal doesn't ask you to sign in again (up to its maximum session time); the tray runs it every 10 min |
 | `console <desktop>` / `console <deployment> <student> [--browser\|--rdp] [--clipboard]` | Auto-start if needed, then open the console (SPICE by default) |
@@ -230,6 +230,21 @@ A notification shows how each run went; a start that comes more than 15 minutes 
 was asleep) is skipped, and a failed one is retried for about two minutes. Only Stopped or Failed
 desktops are started and IsardVDI ignores a
 start of a running one, so the same schedule on a second computer (your laptop) is harmless.
+
+**On your phone:** the notification only shows on this computer's screen, and at class time you are
+usually somewhere else. With an [ntfy](https://ntfy.sh) topic, a start that failed (or only partly
+worked) is also pushed to your phone, saying what to do. Put the topic in
+`~/.config/isardvdi-cli/ntfy.conf` (mode 600) and subscribe to it in the ntfy app:
+
+```sh
+echo "NTFY_URL=https://ntfy.sh/$(hostname -s)-isardvdi-$(head -c 15 /dev/urandom | base32 | tr -d = | tr A-Z a-z)" \
+    > ~/.config/isardvdi-cli/ntfy.conf && chmod 600 ~/.config/isardvdi-cli/ntfy.conf
+isardvdi schedule test-push    # what a failure push looks like
+```
+
+The topic name is the only secret on the public ntfy.sh: anyone who knows it can read it, so the
+pushes carry only the CLI's own text (no server messages, no names). `NTFY_TOKEN=tk_...` adds an
+ntfy access token, for a reserved or self-hosted topic.
 
 ### One web session on both computers
 
