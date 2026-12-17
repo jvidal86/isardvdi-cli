@@ -4,25 +4,34 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"github.com/jvidal86/isardvdi-cli/internal/auth"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/fsperm"
 	"github.com/jvidal86/isardvdi-cli/internal/secrets"
+	"github.com/jvidal86/isardvdi-cli/internal/sso"
 )
 
 // Env is everything a command needs. Tests fill it with fakes.
 type Env struct {
+	In       io.Reader
 	Out, Err io.Writer
 	Dir      string // settings folder
 	Getenv   func(string) string
 	Now      func() time.Time
 	HTTP     *api.Client // set by tests; else built from the config
+	// Terminal: someone can use a browser window and answer questions (stdin and stderr are a
+	// terminal). SSO signs in; nil means sso.Login (tests set a fake).
+	Terminal func() bool
+	SSO      func(context.Context, sso.Options) (string, error)
 
 	cfg    *config.Config
 	store  *secrets.Store
@@ -35,7 +44,9 @@ func NewEnv() (*Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Env{Out: os.Stdout, Err: os.Stderr, Dir: dir, Getenv: os.Getenv, Now: time.Now}, nil
+	return &Env{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Dir: dir, Getenv: os.Getenv, Now: time.Now,
+		Terminal: func() bool { return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) },
+	}, nil
 }
 
 // Notef prints a note to the user (stderr).
@@ -84,7 +95,8 @@ func (e *Env) API() (*api.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &auth.Auth{Store: e.Store(), Getenv: e.Getenv, Now: e.Now}
+	a := &auth.Auth{Store: e.Store(), Getenv: e.Getenv, Now: e.Now,
+		SignIn: func() (string, error) { return e.silentSignIn(c) }}
 	e.client = api.New(c.URL, a)
 	e.client.Note = func(m string) { e.Notef("%s", m) }
 	return e.client, nil
@@ -98,11 +110,13 @@ var Registry = map[string]Command{
 	"list": List, "ls": List,
 	"status": Status,
 	"get":    Get,
+	"init":   Init,
+	"login":  Login,
 }
 
 // NotPorted lists the commands of the bash version that this build doesn't have yet.
 var NotPorted = []string{
-	"init", "login", "start", "stop", "rename", "extend", "ssh", "tunnel", "viewer", "vpn",
+	"start", "stop", "rename", "extend", "ssh", "tunnel", "viewer", "vpn",
 	"vpn-config", "vpn-reload", "deployments", "deployment", "bastion", "web", "schedule",
 	"students", "console", "apikey", "media", "template", "forget", "update",
 	// aliases of the above

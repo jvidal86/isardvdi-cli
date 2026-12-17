@@ -15,7 +15,7 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 |---|---|---|
 | list, status `<desktop>`, get | done | tested on Linux and native Windows |
 | status `<deployment> <student>` | todo | needs deployments |
-| init, login | todo | SSO sign-in: see "Sign-in" |
+| init, login | done | SSO sign-in (`internal/sso`), tested on Linux (Chromium) and native Windows (Edge) against a fake portal + fake Microsoft; **not yet against the real portal** |
 | start, stop, rename, extend | todo | polling rules: `poll`/`wait_target` (hard error stops at once, 5xx/network retries, deadline) |
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
@@ -50,8 +50,23 @@ real portal:
   Cancelling a derived (timeout) context first, or killing the browser, loses the cookies.
 - `chromedp.DefaultExecAllocatorOptions` are an old Puppeteer list; minimal flags work
   (`NoFirstRun`, `NoDefaultBrowserCheck`, `headless`, `ExecPath`, `UserDataDir`).
-- Still to do: the real SAML flow (read `../lib/sso_login.py`, it is the spec), the visible
-  sign-in window, Chrome/Chromium on Linux, browser discovery order.
+- Done (2026-12-17): `internal/sso` ports `../lib/sso_login.py` step by step. Differences on
+  purpose: Microsoft is recognised by the URL's **host** (not a substring of the whole URL), the
+  account goes into the tile selector as a quoted CSS string and every JS argument as JSON (never
+  as code), the timeout covers the whole sign-in (the bash one adds 20 s for the button), and
+  Ctrl-C closes the browser cleanly.
+- Browser order (`FindBrowser`): `$ISARDVDI_BROWSER`; Windows: Edge, then Chrome; Linux:
+  google-chrome, chromium, microsoft-edge, then Playwright's Chromium from the bash installer.
+- Profile: `<config dir>/sso-profile`, not the bash version's `browser-profile` (that one is
+  Playwright's Chromium; a profile opened by a newer browser can't go back to an older one). So
+  the first Go sign-in asks Microsoft once even where the bash version was signed in.
+- Tests (`internal/sso/sso_test.go`) drive the real browser against a fake portal and a fake
+  Microsoft on two host names; the key one signs in, closes, and signs in again headless with no
+  account and no password, which only works if the browser saved Microsoft's cookie.
+  `go test -short` skips them. chromedp is pinned to v0.23.0 (generic `Action[T]` API; tidy may
+  offer v0.24, which changed it again).
+- Not yet: the **real portal** (needs a decision: it logs the web browser out), and the visible
+  window on Windows (same code path as headless but for the flags).
 
 ## Known limits on Windows
 

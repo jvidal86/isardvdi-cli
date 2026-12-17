@@ -80,6 +80,8 @@ USAGE
     isardvdi <command> [arguments]
 
 AVAILABLE IN THIS BUILD
+    init                  Ask for the portal URL and your account, then sign in (opens a browser).
+    login                 Sign in again in a visible browser (when the silent refresh stops working).
     list                  Your desktops: name, state, IP, id.
     status <desktop>      One desktop's details as JSON.
     get </api/path>       GET an API path and print the answer.
@@ -89,5 +91,6 @@ NOT YET (still in the bash version)
     %s
 
 Settings: %s
+Sign-in browser: Edge, Chrome or Chromium, as installed; ISARDVDI_BROWSER chooses another one.
 `, strings.Join(commands.NotPorted, ", "), "ISARDVDI_CONFIG_DIR, else the user's config folder + /isardvdi-cli")
 }
