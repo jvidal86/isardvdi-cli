@@ -91,7 +91,12 @@ real portal:
   So the file must stay where it is while the service is installed (`forget` must refuse then, see
   `vpnConfInUse`), the check before `up` is not the last read (only the user can change the file),
   and the config folder must be inside the user's profile (`ISARDVDI_CONFIG_DIR` elsewhere is
-  refused for `up`). `config --apply` and `reload` restart it as uninstall + install.
+  refused for `up`). `config --apply` and `reload` restart it as uninstall + install, so from a
+  terminal that isn't elevated they show the UAC prompt twice. `down` also removes our service when
+  it is installed but stopped (it would start again with Windows), and waits until it has fully
+  stopped, since wireguard.exe's uninstall returns before that and an install over it would fail.
+- `internal/wgwin` (UAC, service state with user rights, adapters) is built and vetted only: it has
+  not run on Windows yet.
 - A tunnel the WireGuard app runs (a config imported there, even under the same name) is "other":
   `down`/`reload` leave it alone and `up` won't replace it, as with another tool's tunnel on Linux.
 - No WSL MTU default on native Windows (no WSL NAT); `ISARDVDI_VPN_MTU` still applies. The Linux build

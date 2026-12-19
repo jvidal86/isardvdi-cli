@@ -17,8 +17,9 @@ var ErrCancelled = errors.New("the administrator prompt was dismissed")
 
 // Service is a Windows service's state.
 type Service struct {
-	Installed bool
+	Installed bool   // false too while it is being deleted (it won't start again)
 	Running   bool   // running or starting
+	Stopped   bool   // fully stopped (not stopping): a new one of that name can be installed
 	Command   string // its command line (the tunnel service's names its config file); "" if unknown
 }
 

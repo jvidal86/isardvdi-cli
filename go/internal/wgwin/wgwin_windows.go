@@ -47,7 +47,7 @@ func QueryService(name string) (Service, error) {
 		return Service{}, err
 	}
 	h, err := windows.OpenService(m, n, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG)
-	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) || errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
 		return Service{}, nil
 	}
 	if err != nil {
@@ -59,7 +59,8 @@ func QueryService(name string) (Service, error) {
 		return Service{}, err
 	}
 	s := Service{Installed: true,
-		Running: st.CurrentState == windows.SERVICE_RUNNING || st.CurrentState == windows.SERVICE_START_PENDING}
+		Running: st.CurrentState == windows.SERVICE_RUNNING || st.CurrentState == windows.SERVICE_START_PENDING,
+		Stopped: st.CurrentState == windows.SERVICE_STOPPED}
 	var need uint32
 	_ = windows.QueryServiceConfig(h, nil, 0, &need)
 	if need > 0 {

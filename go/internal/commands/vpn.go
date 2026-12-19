@@ -386,6 +386,9 @@ func (e *Env) vpnSavedConf() (string, error) {
 // wg-quick or networkmanager (Linux), wireguard (Windows), or other (a tool this can't drive).
 type vpnState struct {
 	Dev, NM, By string
+	// Installed (Windows): our tunnel service exists, even stopped. It starts with Windows and
+	// reads the config then, so 'vpn down' removes it either way.
+	Installed bool
 }
 
 // vpnState reads the tunnel's state. It never calls the server and never asks anything (the
@@ -491,6 +494,7 @@ func (e *Env) vpnStateWindows() (vpnState, error) {
 	if svc.Installed && !e.vpnWinServiceIsOurs(svc) {
 		s.By = vpnByOther
 	}
+	s.Installed = svc.Installed && s.By == vpnByWireGuard
 	if svc.Running {
 		s.Dev = vpnIface
 		return s, nil
@@ -676,21 +680,23 @@ func (e *Env) vpnAdmin(dir string) error {
 	return e.vpnWaitService(dir == "up")
 }
 
-// vpnWaitService waits for the tunnel service to run (up) or to stop (down).
+// vpnWaitService waits for the tunnel service to run (up), or to be fully stopped or gone
+// (down): uninstalling doesn't wait for it, and installing again over one still stopping fails.
 func (e *Env) vpnWaitService(up bool) error {
 	deadline := e.Now().Add(vpnWaitTimeout)
 	for {
 		svc, err := vpnQueryService(vpnWinService)
-		if err == nil && svc.Running == up {
+		if err == nil && ((up && svc.Running) || (!up && (!svc.Installed || svc.Stopped))) {
 			return nil
 		}
 		if !e.Now().Before(deadline) {
-			what := "start"
+			what, then := "start", "Remove it with 'isardvdi vpn down' (it would try again when Windows starts)."
 			if !up {
-				what = "stop"
+				what, then = "stop", "Try 'isardvdi vpn down' again."
 			}
 			return fmt.Errorf("The WireGuard tunnel service didn't %s within %d s. WireGuard shows why in its own\n"+
-				"message or log (the WireGuard app, Log tab); its state: sc.exe query %s", what, int(vpnWaitTimeout.Seconds()), vpnWinService)
+				"message or log (the WireGuard app, Log tab); its state: sc.exe query %s\n%s",
+				what, int(vpnWaitTimeout.Seconds()), vpnWinService, then)
 		}
 		e.sleep(500 * time.Millisecond)
 	}
@@ -836,6 +842,15 @@ func vpnDown(e *Env, args []string) error {
 	s, err := e.vpnState()
 	if err != nil {
 		return err
+	}
+	if s.Dev == "" && s.Installed {
+		// Windows: our service is installed but not running (it failed to start, or someone
+		// stopped it): remove it, or it starts again with Windows.
+		if err := e.vpnRoot("down"); err != nil {
+			return err
+		}
+		fmt.Fprintln(e.Out, "The VPN is down (removed its stopped tunnel service).")
+		return nil
 	}
 	if s.Dev == "" {
 		fmt.Fprintln(e.Out, "The VPN is already down.")

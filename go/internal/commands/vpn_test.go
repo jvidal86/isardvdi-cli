@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -72,6 +73,7 @@ type vpnWorld struct {
 	adapters []wgwin.Adapter
 	adErr    error
 	never    bool // the tunnel service never reaches the state asked
+	pending  int  // after an uninstall, polls during which the service is still stopping
 }
 
 func (w *vpnWorld) log(s string) { w.root = append(w.root, s) }
@@ -163,22 +165,32 @@ func (w *vpnWorld) exec(c *exec.Cmd) error {
 		return nil
 	case "wireguard.exe":
 		w.log(strings.Join(a, " "))
-		w.svcAfter(a[1])
+		if !w.svcAfter(a[1]) {
+			return vpnExit(1) // "Tunnel already installed and running"
+		}
 		return nil
 	}
 	return fmt.Errorf("unexpected program: %q", a)
 }
 
-// svcAfter: what wireguard.exe does to the tunnel service.
-func (w *vpnWorld) svcAfter(op string) {
+// svcAfter: what wireguard.exe does to the tunnel service. Installing over a service that isn't
+// fully stopped fails, as WireGuard's InstallTunnel does; uninstalling returns before the
+// service has stopped (pending polls).
+func (w *vpnWorld) svcAfter(op string) bool {
 	if w.never {
-		return
+		return true
 	}
 	if op == "/installtunnelservice" {
+		if w.svc.Installed && !w.svc.Stopped {
+			return false
+		}
 		w.svc = wgwin.Service{Installed: true, Running: true, Command: `"` + vpnTestWGExe + `" /tunnelservice C:\fake`}
+	} else if w.pending > 0 {
+		w.svc.Running, w.svc.Stopped = false, false
 	} else {
 		w.svc = wgwin.Service{}
 	}
+	return true
 }
 
 func (w *vpnWorld) logged() string { return strings.Join(w.root, ";") }
@@ -277,6 +289,11 @@ func vpnEnv(t *testing.T, w *vpnWorld, goos string, vars map[string]string) (*En
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
+		if w.pending > 0 && w.svc.Installed && !w.svc.Running && !w.svc.Stopped {
+			if w.pending--; w.pending == 0 {
+				w.svc = wgwin.Service{}
+			}
+		}
 		s := w.svc
 		if s.Command == `"`+vpnTestWGExe+`" /tunnelservice C:\fake` {
 			s.Command = `"` + vpnTestWGExe + `" /tunnelservice ` + strings.ToUpper(filepath.Join(dir, "isard-vpn.conf"))
@@ -317,7 +334,7 @@ func TestVPNUpDownloadsThenPkexec(t *testing.T) {
 		t.Fatalf("root log %q, want %q", got, want)
 	}
 	fi, err := os.Stat(f)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("config file: %v %v", fi, err)
 	}
 	if b, _ := os.ReadFile(f); string(b) != vpnTestConf+"\n" {
@@ -909,7 +926,7 @@ func TestVPNWindowsRefusals(t *testing.T) {
 	w = &vpnWorld{adapters: vpnWinLAN(), never: true}
 	e, _, _ = vpnEnv(t, w, "windows", nil)
 	vpnSave(t, e, vpnTestConf)
-	if err := VPN(e, []string{"up"}); err == nil || !strings.Contains(err.Error(), "didn't start within 30 s") {
+	if err := VPN(e, []string{"up"}); err == nil || !strings.Contains(err.Error(), "didn't start within 30 s") || !strings.Contains(err.Error(), "vpn down") {
 		t.Fatalf("never starts: %v", err)
 	}
 }
@@ -958,6 +975,43 @@ func TestVPNWindowsReloadAndApply(t *testing.T) {
 	}
 	if w.count("PUT /api/v4/item/user/reset-vpn") != 1 || w.logged() != vpnTestWGExe+" /uninstalltunnelservice isard-vpn;"+vpnTestWGExe+" /installtunnelservice "+f {
 		t.Fatalf("reload: %q %v", w.logged(), w.requests)
+	}
+}
+
+// Uninstalling returns while the service is still stopping: installing again waits for it.
+func TestVPNWindowsReinstallWaitsForTheOldService(t *testing.T) {
+	w := &vpnWorld{adapters: vpnWinLAN(), elevated: true, pending: 3}
+	e, _, _ := vpnEnv(t, w, "windows", nil)
+	vpnSave(t, e, vpnTestConf)
+	w.svcAfter("/installtunnelservice")
+	w.server = vpnTestChanged
+	if err := VPNConfig(e, []string{"--apply"}); err != nil {
+		t.Fatalf("--apply over a service still stopping: %v (log %q)", err, w.logged())
+	}
+	if w.pending != 0 {
+		t.Errorf("installed again before the old service was gone (%d polls left)", w.pending)
+	}
+}
+
+// Installed but not running (failed to start, or stopped in services.msc): it would start with
+// Windows, so down removes it, and then the config is no longer in use.
+func TestVPNWindowsDownRemovesAStoppedService(t *testing.T) {
+	w := &vpnWorld{adapters: vpnWinLAN(), elevated: true}
+	e, out, _ := vpnEnv(t, w, "windows", nil)
+	vpnSave(t, e, vpnTestConf)
+	w.svcAfter("/installtunnelservice")
+	w.svc.Running, w.svc.Stopped = false, true
+	if used, _ := e.vpnConfInUse(); !used {
+		t.Fatal("a stopped service still reads the file at the next start")
+	}
+	if err := VPN(e, []string{"down"}); err != nil || w.logged() != vpnTestWGExe+" /uninstalltunnelservice isard-vpn" {
+		t.Fatalf("down: %v %q", err, w.logged())
+	}
+	if !strings.Contains(out.String(), "removed its stopped tunnel service") {
+		t.Errorf("out: %s", out)
+	}
+	if used, _ := e.vpnConfInUse(); used {
+		t.Error("after down the file may go")
 	}
 }
 
