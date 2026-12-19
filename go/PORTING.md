@@ -26,7 +26,8 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | apikey (create/status/print/qr/revoke/pull) | done | `commands/apikey*.go`, tests `apikey_test.go`, `apikey_qr_test.go`. `--from-browser`: `internal/browsertoken` (Firefox on Linux and Windows; Chromium family incl. Vivaldi on Linux, v10/v11, key from Secret Service or KWallet; pure-Go SQLite on a private copy with its `-wal`), else the paste fallback. Hooks `migrateSecrets`, `apikeyAutoRenew`, `apikeyExpiryWarning` registered (they skip `vpn status`). `qr`: pure-Go encoder (`rsc.io/qr`), half blocks on the alternate screen, Ctrl-C leaves it (exit 130); tested in a real pty too. `pull`: `commands/peer.go` (shared with `web`). Revoke note changed on purpose: the portal now checks keys against `users.api_key` (`api_key_revoked`), so revoking stops the copies. Linux tests only so far |
 | deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c; section 4 is start/stop/status/extend's, section 5's ssh runs and the 5b ones through ssh wait for `ssh`, their helpers are tested here; section 7 dispatch: `registry_test.go`). Linux tests only so far |
 | bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
-| web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
+| web | todo | |
+| schedule | done | `schedule.go`, `schedule_timers.go`, `schedule_notify.go`: list [--json] / add / edit (--rename, --no-group) / enable / disable / remove / run [--from-timer] / test-push. Same `schedules.json` (key order, `jq .` layout, deployments sorted by id) and `schedule.log` as bash, which read the same files on Linux. Linux: systemd user units byte for byte as bash (unit folder from `XDG_CONFIG_HOME` / `HOME`), `ExecStart` = this binary (refused with spaces, `%`, quotes, backslash). Windows: one Task Scheduler task per schedule, `\IsardVDI\isardvdi-schedule-NAME`, from a UTF-16LE task XML (`schtasks /Create /XML /F`; one weekly trigger per slot in local time, `StartWhenAvailable` false, `InteractiveToken`, runs on battery, 15 min limit, on/off as the XML's `Enabled`, set by re-creating the task rather than `schtasks /Change`: one call, and the task can't drift from the file or stay deleted), `/Delete /F` to remove; `next` computed from the slots when `/Query` finds the task (schtasks prints localised dates). Both: a refused timer puts the file back byte for byte and removes the new timer (the rollback goes through every name; bash's stops at the first failure and could leave a renamed schedule's new timer). `run`: API key required (never a sign-in), only Stopped/Failed through `e.deploymentBulk`, >15 min late skipped from the timer, 4 tries 30 s apart from the timer, ok/PARTIAL/FAILED from the returned counts (no SUMMARY line). ntfy in Go `net/http` (no redirects, 15 s, URL and token never on a command line or in a message); notifications: notify-send / a PowerShell toast with the text in environment variables. Hint also matches Go's "API key expired on". Tests: `schedule_test.go`, `schedule_notify_test.go` (every check of test_schedule.sh 1-7, test_ntfy.sh 1-5, test_revoked.sh 3). Linux tests only so far |
 | media | done | `media.go`: list/status/add/desktop/installs. Your own media win over shared ones; the shared list is optional, your own failing is an error; `add` never retries the POST, waits on `e.Now` with only temporary errors retried, `ISARDVDI_MEDIA_TIMEOUT` checked before creating; `installs FILTER` is a case-insensitive regexp (plain text if it isn't one). Tests: `media_test.go` (test_media.sh sections 2-4 and 6's hardware check; section 1 is `internal/api`'s, 6's viewer check waits for `viewer`) |
 | template | done | `template.go`: list/create. Desktop by bash's `find_desktop` (your own), must be Stopped; every `--group` found (exact name or id, `validate.ID`) before the POST. Tests: `template_test.go` (test_media.sh sections 5, 6) |
 | forget | done | `commands/forget.go`, `forget_test.go`: refuses while the `isard-vpn` interface is up with the VPN file there (wg-quick needs it); deletes both sign-in profiles (`sso-profile` and bash's `browser-profile`) |
@@ -66,6 +67,13 @@ Not ported, with reason: the keyring self-tests of `test_apikey.sh` (covered by 
 "inherited `_ISARDVDI_LOGIN_TOKEN`" (no such variable here: `auth.Auth.ForceLoginToken`).
 
 Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
+
+Done in schedule: a unit or task line only from a checked name and slots (checked again when the
+timer is written), the program path refused where systemd or Task Scheduler would misread it,
+stored deployment ids checked as UUIDs before the bulk start, server text never in a notification
+or a push (only our own text; the log keeps it cleaned), the ntfy URL and token only through
+`net/http` (https, plain http only on localhost, no redirects, never printed), toast text only
+through environment variables (never in the PowerShell script).
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
 `desktop_state`/`desktop_ip` cleaning at use sites, helper file ownership checks, `jwt_exp`
@@ -137,6 +145,15 @@ real portal:
   documents it as honoured on Windows; older GLib releases used only the AppData folder there, and
   virt-viewer for Windows bundles its own GLib (the newest installed VirtViewer is picked). **Not
   verified on Windows**: check that copy/paste is off in a student's console before relying on it.
+- `schedule` on Windows (Task Scheduler) is built and tested against a fake `schtasks.exe` only: **not
+  run on Windows yet**. To check there: that `schtasks /Create /XML` takes the UTF-16LE file (the
+  format Task Scheduler exports), that `<UserId>DOMAIN\user</UserId>` from `USERDOMAIN`/`USERNAME`
+  is accepted (Azure AD accounts too), that a quoted `<Command>` with spaces runs, and that the toast
+  (shown under Windows PowerShell's app id) appears. If the toast never shows, the log and
+  `schedule list` still have the result, and the phone push (ntfy) works the same.
+- A scheduled class start runs `isardvdi.exe` (a console program) from Task Scheduler, so a console
+  window may flash at that moment. The task runs only while the user is logged on (no password is
+  stored), like the systemd user timer.
 - `console --browser` passes the noVNC URL (with the one-time viewer cookie) on rundll32's
   command line, as bash does with xdg-open.
 
@@ -146,6 +163,12 @@ The portal allows ONE login session and ONE API key per account. A real sign-in 
 program logs the web browser out; `apikey create` stops the key the bash version uses. Test with
 a separate `ISARDVDI_CONFIG_DIR`, and never run `start`, `stop`, `apikey create`, `reset-vpn` or
 the bastion key against the real portal without deciding to.
+
+`schedule add/edit/enable/disable/remove` on Linux rewrites the live systemd user units of the
+teacher's classes (they read the same `schedules.json`), and the units' `ExecStart` then points to
+the Go binary instead of `bin/isardvdi`. Test only with `HOME`, `XDG_CONFIG_HOME` and
+`ISARDVDI_CONFIG_DIR` pointing at temp folders and no real `systemctl` in `PATH`; never run
+`schedule test-push` with the real `ntfy.conf` (it reaches the teacher's phone).
 
 ## Windows checks (run on a Windows host)
 
