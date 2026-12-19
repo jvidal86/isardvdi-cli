@@ -22,7 +22,16 @@ administrator rights, local account; fake portal, never the real one):**
 - a real scheduled class start: `schedule add` -> the task fired 2 min before the slot, ran
   `isardvdi.exe schedule run NAME --from-timer` as the user, logged to `schedule.log`, `schedule
   list` showed it as `last:`, `schedule remove` deleted the task. (That run had no API key, which is
-  how the missing log of a failed timer run was found and fixed.) Rule: **a change goes
+  how the missing log of a failed timer run was found and fixed.)
+- the Windows notification: the scheduled task's failure toast (and a manual one) were in Windows'
+  notification history for Windows PowerShell's app id, i.e. delivered;
+- virt-viewer for Windows (v11.0-256) reads its settings from `XDG_CONFIG_HOME`: with a broken
+  `virt-viewer\settings` there, `remote-viewer --debug` says "Couldn't load configuration", without
+  the variable it reads `%LOCALAPPDATA%\virt-viewer\settings`. So `console`'s private settings file
+  (`share-clipboard=false`) is the one used;
+- the mstsc password blob (`dpapi` test, natively): CryptUnprotectData gives exactly the UTF-16LE
+  password with no terminator, as PowerShell's `ConvertFrom-SecureString` (the documented way to
+  write `password 51:b:`) does. Rule: **a change goes
 into `internal/` once and ships on both systems.** OS-specific code lives only in
 `internal/fsperm` (file permissions), `internal/secrets/running_*.go` (is a keyring there?)
 and, later, `internal/platform/{linux,windows}` (VPN, viewer, clipboard, browser lookup).
@@ -178,10 +187,9 @@ real portal:
   the private `.rdp` as a DPAPI blob for this user (`password 51:b:`); where policy forbids saved
   RDP passwords mstsc asks for it (it is in the desktop's settings in the portal). Not yet tried
   against the real gateway on Windows.
-- `console` (SPICE) turns the clipboard off for students through `XDG_CONFIG_HOME`. Current GLib
-  documents it as honoured on Windows; older GLib releases used only the AppData folder there, and
-  virt-viewer for Windows bundles its own GLib (the newest installed VirtViewer is picked). **Not
-  verified on Windows**: check that copy/paste is off in a student's console before relying on it.
+- `console` (SPICE) turns the clipboard off for students through `XDG_CONFIG_HOME`: virt-viewer
+  v11.0-256 for Windows was shown to read its settings from there (see the top). Copy/paste in a real
+  student console is still worth one look.
 - `schedule` on Windows (Task Scheduler): `TestRealTaskScheduler` creates, queries, disables,
   enables and removes a real task on CI's Windows (UTF-16LE XML accepted, `InteractiveToken`, weekly
   triggers 2 min early), and on a real PC as a normal user, where a task also fired (see the top).
