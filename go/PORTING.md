@@ -21,9 +21,12 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
 | apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
-| deployments, deployment, students, bastion | todo | |
+| deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c). Linux tests only so far |
+| bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
-| media, template, forget | todo | |
+| media | done | `media.go`: list/status/add/desktop/installs. Your own media win over shared ones; the shared list is optional, your own failing is an error; `add` never retries the POST, waits on `e.Now` with only temporary errors retried, `ISARDVDI_MEDIA_TIMEOUT` checked before creating; `installs FILTER` is a case-insensitive regexp (plain text if it isn't one). Tests: `media_test.go` (test_media.sh sections 2-4, 6) |
+| template | done | `template.go`: list/create. Desktop by bash's `find_desktop` (your own), must be Stopped; every `--group` found (exact name or id, `validate.ID`) before the POST. Tests: `template_test.go` (test_media.sh sections 5, 6) |
+| forget | todo | |
 | update, version | version done | update: replace the binary from GitHub Releases |
 
 ## Invariants carried over from the bash tests (each needs a Go test)
@@ -34,6 +37,8 @@ name incl. non-string names and non-UUID ids (`match`), `exp` claim never evalua
 store never loses a secret to a half-working keyring and never turns "keyring locked" into "no
 key" (`secrets`), tokens only over HTTPS, never follow a redirect, API key / browser token never
 trigger a sign-in on 401 (`api`), config parsed never executed (`config`).
+
+Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
 `check_vpn_conf` (accept/refuse list, routes confirmation), RDP file hardening
