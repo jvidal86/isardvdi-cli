@@ -40,7 +40,8 @@ jobs:
         if: runner.os == 'Windows'
         env:
           ISARDVDI_TEST_WINDOWS: '1'
-        run: go test -count=1 -v -run 'TestReal' ./internal/commands
+          ISARDVDI_TEST_CLIPBOARD: '1'
+        run: go test -count=1 -v -run 'TestReal' ./internal/commands ./internal/clipboard
   build:
     needs: test
     runs-on: ubuntu-latest

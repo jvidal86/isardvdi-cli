@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "IsardVDI session",
+  "version": "1.0",
+  "description": "Use the IsardVDI web session of your other computer (isardvdi web pull), or copy this one (isardvdi web push).",
+  "permissions": [
+    "cookies",
+    "clipboardRead",
+    "clipboardWrite",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://portal.example:8443/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "IsardVDI session"
+  }
+}
