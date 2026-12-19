@@ -174,6 +174,12 @@ check "--wait: a desktop that was already Failed is not taken as done" '[[ $rc !
 api_call() { echo 'HTTP 404 on PUT /x: <html>Not Found</html>' >&2; return 1; }
 run cmd_extend coolify
 check "extend: an error without a code still says why" '[[ $rc != 0 ]] && grep -q "404" "$T/out"'
+api_call() { echo 'HTTP 428 {"description_code": "desktop_no_timeout_rule"}' >&2; return 1; }
+run cmd_extend coolify
+check "extend: no timeout rule explained" '[[ $rc != 0 ]] && grep -q "no auto-shutdown rule applies" "$T/out"'
+api_call() { echo 'HTTP 428 {"description_code": "desktop_extend_time_too_short"}' >&2; return 1; }
+run cmd_extend coolify
+check "extend: extension time too short explained" '[[ $rc != 0 ]] && grep -q "Ask the administrator" "$T/out"'
 
 echo "== 6 bastion on/off/key"
 deployment_desktops_json() { echo "[{\"id\":\"$S1\",\"user_name\":\"Abdellah A\",\"status\":\"Started\",\"ip\":\"10.2.1.1\"}]"; }

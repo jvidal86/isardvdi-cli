@@ -117,6 +117,15 @@ Or make a new one here; that stops the copies on your other devices (the phone a
 	return "API key rejected (HTTP 401). Create a new one with: isardvdi apikey create --from-browser"
 }
 
+// ErrorCode is the description_code of the server's answer behind err (an *HTTPError), or "".
+func ErrorCode(err error) string {
+	var he *HTTPError
+	if !errors.As(err, &he) {
+		return ""
+	}
+	return errorCode([]byte(he.Body))
+}
+
 // errorCode is the description_code of an IsardVDI error body, or "".
 func errorCode(body []byte) string {
 	var e struct {

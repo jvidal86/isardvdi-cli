@@ -90,6 +90,11 @@ AVAILABLE IN THIS BUILD
                           ISARDVDI_START_TIMEOUT=seconds (default 180).
     stop [--force] <desktop> | <deployment> <student>
                           Ask the server to stop it (--force: ask twice, a power-off).
+    rename <desktop> <new-name> [--restart]
+                          Rename one of your desktops. The server renames only a stopped one:
+                          --restart stops a running one, renames it and starts it again.
+    extend <desktop> | <deployment> <student>
+                          Postpone a started desktop's automatic shutdown.
     get </api/path>       GET an API path and print the answer.
     version               This program's version.
 

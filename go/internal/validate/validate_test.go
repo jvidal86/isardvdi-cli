@@ -1,6 +1,9 @@
 package validate
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestURL(t *testing.T) {
 	for in, want := range map[string]bool{
@@ -53,6 +56,19 @@ func TestPort(t *testing.T) {
 	for in, want := range map[string]bool{"22": true, "65535": true, "0": false, "65536": false, "022": false, "x": false} {
 		if Port(in) != want {
 			t.Errorf("Port(%q)", in)
+		}
+	}
+}
+
+func TestName(t *testing.T) {
+	for in, want := range map[string]bool{
+		"Ubuntu 24 server - athena": true, "Màquina àèìòù": true, "a.b_c": true, "abcd": true,
+		"abc": false, "Ubuntu/athena": false, "x;id": false, "two\nlines": false, "Màquina d'en Joan": false,
+		strings.Repeat("a", 50): true, strings.Repeat("a", 51): false, strings.Repeat("à", 50): true,
+		"name\x1b[2J": false, "": false,
+	} {
+		if Name(in) != want {
+			t.Errorf("Name(%q) = %v", in, !want)
 		}
 	}
 }

@@ -115,11 +115,13 @@ var Registry = map[string]Command{
 	"login":  Login,
 	"start":  Start,
 	"stop":   Stop,
+	"rename": Rename,
+	"extend": Extend,
 }
 
 // NotPorted lists the commands of the bash version that this build doesn't have yet.
 var NotPorted = []string{
-	"rename", "extend", "ssh", "tunnel", "viewer", "vpn",
+	"ssh", "tunnel", "viewer", "vpn",
 	"vpn-config", "vpn-reload", "deployments", "deployment", "bastion", "web", "schedule",
 	"students", "console", "apikey", "media", "template", "forget", "update",
 	// aliases of the above

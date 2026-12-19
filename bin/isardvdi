@@ -782,6 +782,8 @@ cmd_extend() {
         desktop_no_scheduled_shutdown)  die "Can't extend: this desktop has no auto-shutdown timer." ;;
         desktop_extend_not_allowed)     die "Can't extend: extending is disabled by the administrator's policy." ;;
         desktop_max_extensions_reached) die "Can't extend: the maximum number of extensions has been used." ;;
+        desktop_no_timeout_rule)        die "Can't extend: no auto-shutdown rule applies to this desktop." ;;
+        desktop_extend_time_too_short)  die "Can't extend: the portal's extension time is set shorter than its shutdown warnings, so it refuses every extension. Ask the administrator." ;;
         *)                              die "Couldn't extend the auto-shutdown timer. $errmsg" ;;
     esac
 }

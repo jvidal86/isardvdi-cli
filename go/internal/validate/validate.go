@@ -13,6 +13,7 @@ var (
 	uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	idRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	pathRe = regexp.MustCompile(`^/[^\x00-\x20\x7f]*$`)
+	nameRe = regexp.MustCompile(`^[-_àèìòùáéíóúñçÀÈÌÒÙÁÉÍÓÚÑÇ .a-zA-Z0-9]{4,50}$`)
 )
 
 // URL: https://host[:port] and nothing else. Tokens are only ever sent over HTTPS.
@@ -35,6 +36,10 @@ func IDPattern(uuid bool) func(string) bool {
 // APIPath: a path for the API. "$URL$path" with ".evil.com/x" or "@evil.com/x" would send the
 // token elsewhere, so it must start with / and hold no space or control character.
 func APIPath(s string) bool { return pathRe.MatchString(s) }
+
+// Name: a desktop name we send to the server: 4-50 letters (Catalan accents included), digits,
+// spaces, . _ - (the bash version's NAME_RE). No quotes, slashes or control characters.
+func Name(s string) bool { return nameRe.MatchString(s) }
 
 // IPv4 accepts only the canonical dotted form (no leading zeros, no hex).
 func IPv4(s string) bool {
