@@ -113,7 +113,7 @@ func newAKEnv(t *testing.T, p *keyPortal) *akEnv {
 	cl.HTTP = srv.Client()
 	a := &akEnv{out: &bytes.Buffer{}, err: &bytes.Buffer{}, p: p, foundErr: browsertoken.ErrNone, sso: &fakeSSO{},
 		vars: map[string]string{"HOME": t.TempDir()}}
-	a.Env = &Env{In: strings.NewReader(""), Out: a.out, Err: a.err, Dir: dir, HTTP: cl,
+	a.Env = &Env{GOOS: "linux", In: strings.NewReader(""), Out: a.out, Err: a.err, Dir: dir, HTTP: cl,
 		Getenv:   func(k string) string { return a.vars[k] },
 		Now:      func() time.Time { return akNow },
 		Terminal: func() bool { return a.terminal },

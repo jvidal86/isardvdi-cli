@@ -33,6 +33,7 @@ func TestRealTaskScheduler(t *testing.T) {
 		"SystemRoot": os.Getenv("SystemRoot"),
 	})
 	s.e.Exec, s.e.LookPath = nil, nil // the real schtasks.exe
+	selfPath = os.Executable          // a real program path (schedEnv restores the fake one)
 	const name = "t-ci"
 	t.Cleanup(func() { exec.Command("schtasks.exe", "/Delete", "/TN", taskName(name), "/F").Run() })
 
