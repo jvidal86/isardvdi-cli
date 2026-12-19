@@ -2002,11 +2002,13 @@ Host isardvdi-peer
     HostName $host${user:+
     User $user}${proxy:+
 $proxy}
+Match all
 # isardvdi-cli end"
     mkdir -p "$HOME/.ssh"
     chmod 700 "$HOME/.ssh"
     [[ ! -L "$cfg" ]] || die "Refusing to rewrite $cfg: it is a symlink."
     # Replace our previous block, keep everything else. Ours goes first: ssh uses the first match.
+    # "Match all" ends our Host section, so the global lines below it still apply to every host.
     tmp=$( { printf '%s\n\n' "$block"; [[ -f "$cfg" ]] && awk '
         /^# isardvdi-cli: the other computer/ {skip=1}
         !skip {print}

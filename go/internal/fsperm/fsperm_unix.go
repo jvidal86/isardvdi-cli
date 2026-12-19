@@ -12,7 +12,9 @@ import (
 // Private refuses a path another user owns and removes group/other permissions from ours
 // (as ssh does). It returns a note to show when it changed something. A missing path is fine.
 func Private(path string) (note string, err error) {
-	fi, err := os.Lstat(path)
+	// Stat, not Lstat: chmod follows a symlink, so the owner and mode that matter are the
+	// target's (a link's own mode is always 0777).
+	fi, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return "", nil
 	}

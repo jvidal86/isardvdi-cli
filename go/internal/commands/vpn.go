@@ -163,7 +163,10 @@ func (e *Env) vpnLocalNetworks() ([]string, error) {
 	}
 	var out []string
 	skip := e.vpnTunnelIfaces()
-	routes, _ := e.vpnOut("ip", "-4", "-o", "route", "show", "scope", "link")
+	routes, err := e.vpnOut("ip", "-4", "-o", "route", "show", "scope", "link")
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't read this computer's networks (ip route): %v", err)
+	}
 	for _, line := range strings.Split(routes, "\n") {
 		if f := strings.Fields(line); len(f) >= 3 && f[1] == "dev" && !vpnHas(skip, f[2]) {
 			out = append(out, f[0])

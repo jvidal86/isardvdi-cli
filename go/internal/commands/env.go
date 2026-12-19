@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -59,7 +61,22 @@ func NewEnv() (*Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Env{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Dir: dir, Getenv: os.Getenv, Now: time.Now,
+	// Secrets given in the environment are taken out of it: no child program (the browser, ssh,
+	// a viewer, PowerShell) inherits them; the commands still read them through Getenv.
+	hidden := map[string]string{}
+	for _, k := range []string{"ISARDVDI_PASSWORD", "PORTAL_JWT"} {
+		if v, ok := os.LookupEnv(k); ok {
+			hidden[k] = v
+			os.Unsetenv(k)
+		}
+	}
+	getenv := func(k string) string {
+		if v, ok := hidden[k]; ok {
+			return v
+		}
+		return os.Getenv(k)
+	}
+	return &Env{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Dir: dir, Getenv: getenv, Now: time.Now,
 		Terminal: func() bool { return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) },
 	}, nil
 }
@@ -71,6 +88,9 @@ func (e *Env) Notef(format string, a ...any) { fmt.Fprintf(e.Err, format+"\n", a
 func (e *Env) Config() (*config.Config, error) {
 	if e.cfg != nil {
 		return e.cfg, nil
+	}
+	if err := e.checkWindowsDir(); err != nil {
+		return nil, err
 	}
 	for _, p := range []string{e.Dir, config.File(e.Dir)} {
 		note, err := fsperm.Private(p)
@@ -173,4 +193,27 @@ func (e *Env) home() (string, error) {
 		return "", errors.New("No home folder: HOME (Windows: USERPROFILE) is not set.")
 	}
 	return h, nil
+}
+
+// checkWindowsDir: on Windows a folder's privacy comes from where it is (files under the user's
+// profile are readable by the user, SYSTEM and administrators only), not from mode bits. A
+// settings folder chosen with ISARDVDI_CONFIG_DIR elsewhere (D:\isard) inherits the drive's
+// permissions, often "Authenticated Users: modify": another user could read the API key's
+// neighbours (VPN key, web session) or point URL at their own server. Refused.
+func (e *Env) checkWindowsDir() error {
+	if e.goos() != "windows" || e.Getenv("ISARDVDI_CONFIG_DIR") == "" {
+		return nil
+	}
+	dir := strings.ToLower(filepath.Clean(e.Dir))
+	for _, v := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		root := e.Getenv(v)
+		if root == "" {
+			continue
+		}
+		root = strings.ToLower(filepath.Clean(root))
+		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			return nil
+		}
+	}
+	return fmt.Errorf("Refusing to keep secrets in %s: it is outside your user folder, where other users\nmay be able to read or change them. Set ISARDVDI_CONFIG_DIR to a folder inside %%USERPROFILE%%.", e.Dir)
 }

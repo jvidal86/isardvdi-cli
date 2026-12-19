@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -157,6 +158,10 @@ func Update(e *Env, args []string) error {
 		fmt.Fprintf(e.Out, "isardvdi is up to date (%s).\n", r.Tag)
 		return nil
 	}
+	if olderTag(r.Tag, BuildVersion) {
+		fmt.Fprintf(e.Out, "This isardvdi (%s) is newer than the latest release (%s): nothing to do.\n", BuildVersion, r.Tag)
+		return nil
+	}
 	if BuildVersion == "dev" {
 		fmt.Fprintf(e.Out, "The latest isardvdi is %s (this one is a development build).\n", r.Tag)
 	} else {
@@ -278,4 +283,41 @@ func init() {
     --check only says whether there is one. In a terminal, isardvdi also says so once a day
     (ISARDVDI_UPDATE_CHECK=0: never).`})
 	registerHook(90, updateNotice)
+}
+
+// olderTag: release tag a is older than b (both vX.Y.Z, optional -pre). Unparsable: false.
+func olderTag(a, b string) bool {
+	pa, oka := tagParts(a)
+	pb, okb := tagParts(b)
+	if !oka || !okb {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		if pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return false
+}
+
+// tagParts: v1.2.3 -> [1 2 3 1], v1.2.3-rc1 -> [1 2 3 0] (a pre-release sorts before its release).
+func tagParts(t string) ([4]int, bool) {
+	var p [4]int
+	if !tagRe.MatchString(t) {
+		return p, false
+	}
+	t = strings.TrimPrefix(t, "v")
+	t, pre, _ := strings.Cut(t, "-")
+	t, _, _ = strings.Cut(t, "+")
+	if pre == "" {
+		p[3] = 1
+	}
+	for i, f := range strings.SplitN(t, ".", 3) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return p, false
+		}
+		p[i] = n
+	}
+	return p, true
 }

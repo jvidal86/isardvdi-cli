@@ -736,7 +736,7 @@ func TestWebLink(t *testing.T) {
 	}
 	b, _ := os.ReadFile(cfg)
 	want := "# isardvdi-cli: the other computer for 'isardvdi web pull/push' (isardvdi web link)\nHost isardvdi-peer\n    HostName ssh.example.com\n    User jvidal\n" +
-		"    ProxyCommand \"" + cf + "\" access ssh --hostname %h\n# isardvdi-cli end\n\nHost work\n    HostName work.example\n"
+		"    ProxyCommand \"" + cf + "\" access ssh --hostname %h\nMatch all\n# isardvdi-cli end\n\nHost work\n    HostName work.example\n"
 	if string(b) != want {
 		t.Errorf("config:\n%s\nwant\n%s", b, want)
 	}
@@ -759,7 +759,7 @@ func TestWebLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(cfg)
-	want2 := "# isardvdi-cli: the other computer for 'isardvdi web pull/push' (isardvdi web link)\nHost isardvdi-peer\n    HostName other.example.com\n# isardvdi-cli end\n\nHost work\n    HostName work.example\n"
+	want2 := "# isardvdi-cli: the other computer for 'isardvdi web pull/push' (isardvdi web link)\nHost isardvdi-peer\n    HostName other.example.com\nMatch all\n# isardvdi-cli end\n\nHost work\n    HostName work.example\n"
 	if string(b) != want2 {
 		t.Errorf("again:\n%s", b)
 	}

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/jvidal86/isardvdi-cli/internal/auth"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
@@ -47,7 +48,14 @@ func Forget(e *Env, args []string) error {
 		}
 	}
 	e.Store().Clear(auth.TokenName)
-	for _, f := range []string{vpnFile, filepath.Join(e.Dir, renewStampName), filepath.Join(e.Dir, webSessionName)} {
+	gone := []string{vpnFile, filepath.Join(e.Dir, renewStampName), filepath.Join(e.Dir, webSessionName),
+		filepath.Join(e.Dir, "ntfy.conf")} // the phone's secret topic (and token)
+	// Console/viewer files hold one-time passwords: the ones 'viewer' left (console deletes its own).
+	for _, d := range []string{e.Dir, e.secretRuntimeDir()} {
+		vv, _ := filepath.Glob(filepath.Join(d, "isard-*.vv"))
+		gone = append(gone, vv...)
+	}
+	for _, f := range gone {
 		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -60,6 +68,9 @@ func Forget(e *Env, args []string) error {
 	}
 	fmt.Fprintln(e.Out, "Removed the cached token, the VPN config and the saved Microsoft sign-in.")
 	fmt.Fprintf(e.Out, "Kept %s (URL and account name only).\n", config.File(e.Dir))
+	if b, err := os.ReadFile(filepath.Join(e.Dir, "schedules.json")); err == nil && len(strings.TrimSpace(string(b))) > 2 {
+		fmt.Fprintln(e.Out, "Your class schedules are kept (they hold no secret, and stop working without a key):\n    isardvdi schedule list / isardvdi schedule remove NAME")
+	}
 	return nil
 }
 

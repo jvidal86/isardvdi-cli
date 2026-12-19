@@ -33,7 +33,7 @@ func (e *Env) ssoOptions(c *config.Config, visible bool) sso.Options {
 		Password: e.Getenv("ISARDVDI_PASSWORD"),
 		Visible:  visible,
 		Log:      e.Err,
-		Debug:    e.Getenv("ISARDVDI_DEBUG"),
+		Debug:    debugShot(e),
 	}
 }
 
@@ -182,4 +182,13 @@ func init() {
 		Help: `login
     Interactive browser sign-in (when the silent refresh stops working, e.g. Microsoft asks
     for the password). Refused while an API key is in use.`})
+}
+
+// debugShot: with ISARDVDI_DEBUG set, the sign-in saves a screenshot of each page here (it may
+// show the account): in the private settings folder, never at a path taken from the variable.
+func debugShot(e *Env) string {
+	if e.Getenv("ISARDVDI_DEBUG") == "" {
+		return ""
+	}
+	return filepath.Join(e.Dir, "sso-debug.png")
 }

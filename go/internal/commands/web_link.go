@@ -80,7 +80,9 @@ func linkBlock(user, host, proxy string) string {
 	if proxy != "" {
 		b += "    ProxyCommand \"" + proxy + "\" access ssh --hostname %h\n"
 	}
-	return b + linkEnd + "\n"
+	// Ours goes first in the file, and a Host section only ends at the next Host or Match: without
+	// "Match all" the user's global lines below it would apply to isardvdi-peer only.
+	return b + "Match all\n" + linkEnd + "\n"
 }
 
 // withoutLinkBlock is the SSH config without our block(s) and the blank line we put after each.

@@ -175,6 +175,8 @@ check "writes the entry, keeps your other hosts" \
 check "through cloudflared, quoted path" 'grep -qx "    ProxyCommand \"$T/cfbin/cloudflared\" access ssh --hostname %h" "$HOME/.ssh/config"'
 check "private, remembered, tested" '[[ $(stat -c %a "$HOME/.ssh/config") == 600 ]] && grep -qx "WEB_PEER=isardvdi-peer" "$CONF_FILE" && grep -qx "isardvdi-peer" "$T/ssh-args" && grep -q Connected "$T/out"'
 ( PATH="$T/cfbin:$PATH"; web_link other.example.com ) >/dev/null 2>&1
+check "our block ends with Match all (the globals below still apply to every host)" \
+    'grep -B1 -x "# isardvdi-cli end" "$HOME/.ssh/config" | head -1 | grep -qx "Match all"'
 check "run again: replaced, not added twice" '[[ $(grep -c "^Host isardvdi-peer" "$HOME/.ssh/config") == 1 ]] && grep -qx "    HostName other.example.com" "$HOME/.ssh/config" && ! grep -q ProxyCommand "$HOME/.ssh/config" && grep -qx "Host work" "$HOME/.ssh/config"'
 for bad in "-oProxyCommand=x" "a b" $'h\nProxyCommand x' "u@" "x;id"; do
     ( web_link "$bad" ) >/dev/null 2>&1; rc=$?

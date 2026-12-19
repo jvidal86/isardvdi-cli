@@ -223,3 +223,20 @@ func TestUpdateNoticeOncePerDay(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateNeverInstallsAnOlderRelease(t *testing.T) {
+	g := &fakeGitHub{tag: "v1.2.0", bin: []byte("OLDER")}
+	e, out, self := updateEnv(t, g, "v1.3.0")
+	if err := Update(e, nil); err != nil || !strings.Contains(out.String(), "newer than the latest release") || content(t, self) != "OLD" {
+		t.Errorf("%v %q", err, out)
+	}
+	for _, c := range []struct {
+		a, b  string
+		older bool
+	}{{"v1.2.0", "v1.3.0", true}, {"v1.10.0", "v1.9.0", false}, {"v1.3.0-rc1", "v1.3.0", true},
+		{"v1.3.0", "v1.3.0-rc1", false}, {"v2", "v1.9.9", false}, {"dev", "v1.0.0", false}} {
+		if olderTag(c.a, c.b) != c.older {
+			t.Errorf("olderTag(%s, %s) = %v", c.a, c.b, !c.older)
+		}
+	}
+}

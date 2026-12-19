@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"io"
 	"net/url"
 	"os"
@@ -178,7 +179,7 @@ func Login(ctx context.Context, o Options) (string, error) {
 			last = loc
 			logf("page: %s", stripQuery(loc))
 			if shot, err := within(b, 10*time.Second, chromedp.CaptureScreenshot()); err == nil {
-				os.WriteFile(o.Debug, shot, 0o600)
+				config.WriteFile(o.Debug, shot) // private, atomic, never through a planted link
 			}
 		}
 		switch {
