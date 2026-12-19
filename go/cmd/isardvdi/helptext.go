@@ -20,6 +20,8 @@ ENVIRONMENT
     ISARDVDI_KEYRING=0       Keep the API key and token in private files instead of the
                              system keyring (Linux: Secret Service; Windows: Credential Manager).
     ISARDVDI_START_TIMEOUT   Seconds to wait for a desktop to start (or stop). Default: 180.
+    SSH_USER                 Default user for 'isardvdi ssh' (after -l and the config's SSH_USER;
+                             fallback "isard").
     ISARDVDI_MEDIA_TIMEOUT   Seconds 'media add' waits for the download. Default: 3600.
 
 EXIT STATUS
