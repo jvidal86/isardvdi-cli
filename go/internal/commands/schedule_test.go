@@ -600,9 +600,10 @@ func TestSchedRunRobustness(t *testing.T) {
 	closed.Close()
 	down := api.New(closed.URL, staticCreds{})
 	s.e.HTTP, s.e.client = down, nil
+	t0 := *s.now
 	err := s.run("run", "t-aso")
-	if err == nil {
-		t.Error("by hand: no retry, fails at once")
+	if err == nil || !s.now.Equal(t0) {
+		t.Errorf("by hand: no retry, fails at once: %v, waited %v", err, s.now.Sub(t0))
 	}
 	if !strings.Contains(s.lastLog(), "FAILED: HTTP 000") {
 		t.Errorf("network down: logged FAILED with the cause: %q", s.lastLog())
@@ -702,6 +703,14 @@ func TestSchedSystemdRefuses(t *testing.T) {
 	s2.w.failOn = "restart"
 	if err := s2.run("add", "t-aso", "--at", "mon 15:00", "--deployment", "Windows 11"); err == nil || fexists(s2.e.schedFile()) {
 		t.Errorf("first schedule refused: %v", err)
+	}
+	// A refused rename: the file as it was, the old timer back, no new one.
+	s.w.failOn = "enable"
+	err = s.run("edit", "t-bd", "--rename", "t-x")
+	after, _ = os.ReadFile(s.e.schedFile())
+	if err == nil || !bytes.Equal(before, after) || fexists(filepath.Join(s.units, "isardvdi-schedule-t-x.timer")) ||
+		!strings.Contains(s.unit("isardvdi-schedule-t-bd.timer"), "OnCalendar=Fri *-*-* 18:25:00") {
+		t.Errorf("refused rename: %v", err)
 	}
 	s.w.failOn = ""
 	s.w.noSession = true
@@ -963,7 +972,15 @@ func TestSchedWindowsTasks(t *testing.T) {
 	if last := s.w.schtasks[len(s.w.schtasks)-1]; last != `/Delete /TN \IsardVDI\isardvdi-schedule-t-bd /F` {
 		t.Errorf("no task left: %q", s.w.schtasks)
 	}
+	// A refused rename: the old task is created again from the file, the new one deleted.
+	err = s.run("edit", "t-new", "--rename", "t-y")
+	if err == nil || !strings.Contains(strings.Join(s.w.schtasks, "\n"), `/Delete /TN \IsardVDI\isardvdi-schedule-t-y /F`) {
+		t.Errorf("refused rename: %v %q", err, s.w.schtasks)
+	}
 	s.w.failOn = ""
+	if err := s.run("edit", "t-new", "--before", "3"); err != nil || !strings.HasSuffix(s.w.schtasks[0], `isardvdi-schedule-t-new /F`) {
+		t.Errorf("t-new still there: %v %q", err, s.w.schtasks)
+	}
 	if err := s.run("remove", "t-new"); err != nil || s.w.schtasks[0] != `/Delete /TN \IsardVDI\isardvdi-schedule-t-new /F` {
 		t.Errorf("remove: %v %q", err, s.w.schtasks)
 	}

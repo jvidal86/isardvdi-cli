@@ -355,7 +355,7 @@ func (e *Env) schedParseOpts(args []string) (*schedOpts, error) {
 		if err != nil {
 			return nil, err
 		}
-		byID := map[string]schedDep{}
+		picked := map[string]schedDep{}
 		for _, q := range deps {
 			id := q
 			if !validate.UUID(q) {
@@ -364,21 +364,21 @@ func (e *Env) schedParseOpts(args []string) (*schedOpts, error) {
 				}
 			}
 			name := id
-			if d := byIDList(l, id); d != nil && d.Get("name") != nil {
+			if d := byID(l, id); d != nil && d.Get("name") != nil {
 				name = jsonx.String(d.Get("name"))
 			}
-			byID[id] = schedDep{id, name}
+			picked[id] = schedDep{id, name}
 		}
 		// jq's unique_by(.id): sorted by id.
-		ids := make([]string, 0, len(byID))
-		for id := range byID {
+		ids := make([]string, 0, len(picked))
+		for id := range picked {
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
 		for _, id := range ids {
 			d := jsonx.NewObject()
 			d.Put("id", id)
-			d.Put("name", byID[id].name)
+			d.Put("name", picked[id].name)
 			o.deps = append(o.deps, d)
 		}
 	}
@@ -397,16 +397,6 @@ func (e *Env) schedParseOpts(args []string) (*schedOpts, error) {
 		}
 	}
 	return o, nil
-}
-
-// byIDList: the item of a server list whose id is id, or nil.
-func byIDList(l []any, id string) *jsonx.Object {
-	for _, it := range l {
-		if m, ok := it.(*jsonx.Object); ok && m.Get("id") == id {
-			return m
-		}
-	}
-	return nil
 }
 
 func (e *Env) schedAdd(args []string) error {
@@ -582,9 +572,11 @@ func (e *Env) schedCommit(tm schedTimers, all []*jsonx.Object, names ...string) 
 	if err := e.schedSave(all); err != nil {
 		return err
 	}
+	// The rollback (quiet) goes through every name even when one fails again, so a new name's
+	// timer is removed whatever happens to the old one's (bash stops at the first failure).
 	syncAll := func(quiet bool) error {
 		for _, n := range names {
-			if err := tm.sync(n, schedFind(all, n), quiet); err != nil {
+			if err := tm.sync(n, schedFind(all, n), quiet); err != nil && !quiet {
 				return err
 			}
 		}
@@ -657,7 +649,7 @@ func (e *Env) schedList(args []string) error {
 		fmt.Fprintf(&b, "%s%s\n", sanitize.Cell(n), off)
 		fmt.Fprintf(&b, "  class:   %s  →  desktops start %d min before\n", sanitize.Cell(strings.Join(sStrings(s, "slots"), ", ")), sBefore(s))
 		for _, d := range sDeps(s) {
-			if c := byIDList(cur, d.id); c != nil {
+			if c := byID(cur, d.id); c != nil {
 				name := d.name
 				if v := c.Get("name"); jsonx.Truthy(v) {
 					name = jsonx.String(v)
@@ -828,7 +820,7 @@ func (e *Env) schedAttempt(s *jsonx.Object) (out string, failed int, missing []s
 	// A deployment deleted on the server is left out; the others still start.
 	var ids []string
 	for _, d := range sDeps(s) {
-		if byIDList(l, d.id) != nil && validate.UUID(d.id) {
+		if byID(l, d.id) != nil && validate.UUID(d.id) {
 			ids = append(ids, d.id)
 		} else {
 			missing = append(missing, sanitize.Cell(d.name))
