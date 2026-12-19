@@ -2,9 +2,9 @@ name: go
 on:
   push:
     branches: ['**']
-    paths: ['go/**', 'bin/isardvdi', '.github/workflows/go.yml']
+    paths: ['go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
   pull_request:
-    paths: ['go/**', 'bin/isardvdi', '.github/workflows/go.yml']
+    paths: ['go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
   workflow_call: # release.yml: test and build a tag before publishing it
 permissions:
   contents: read
@@ -62,3 +62,29 @@ jobs:
           name: isardvdi
           path: dist/*
           if-no-files-found: error
+  windows-install:
+    # install.ps1 on a real Windows, from the binaries just built: install, run, install again
+    # over the installed one, and refuse a binary that doesn't match SHA256SUMS.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: isardvdi
+          path: dist
+      - name: install.ps1, then run the installed program
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "isardvdi"
+          ./install.ps1 -SourceDir dist -InstallDir $dir
+          & "$dir\isardvdi.exe" version
+          if ($LASTEXITCODE -ne 0) { throw "version failed" }
+          & "$dir\isardvdi.exe" help | Select-Object -First 5
+          ./install.ps1 -SourceDir dist -InstallDir $dir
+          if (-not (Test-Path "$dir\isardvdi.exe.old")) { throw "the second install should move the old one aside" }
+          Copy-Item -Recurse dist bad
+          Add-Content bad\isardvdi-windows-amd64.exe "tampered"
+          $failed = $false
+          try { ./install.ps1 -SourceDir bad -InstallDir (Join-Path $env:RUNNER_TEMP "bad") } catch { $failed = $true; Write-Host "refused: $_" }
+          if (-not $failed) { throw "a tampered binary was installed" }
