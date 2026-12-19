@@ -139,7 +139,7 @@ func childStatus(err error) error {
 	var ec interface{ ExitCode() int }
 	if errors.As(err, &ec) {
 		code := ec.ExitCode()
-		if code < 0 || code == 0xC000013A { // killed by a signal; Windows: STATUS_CONTROL_C_EXIT
+		if code < 0 || uint32(code) == 0xC000013A { // killed by a signal; Windows: STATUS_CONTROL_C_EXIT
 			code = 130
 		}
 		return &ExitError{Code: code}

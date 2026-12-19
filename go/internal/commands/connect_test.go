@@ -622,3 +622,19 @@ func TestLocalPortBusyForReal(t *testing.T) {
 		t.Errorf("port %d free seen as busy", n)
 	}
 }
+
+type fakeExit int
+
+func (f fakeExit) Error() string { return "exit" }
+func (f fakeExit) ExitCode() int { return int(f) }
+
+// A child ended by Ctrl-C exits 130: killed by a signal (Unix, -1) or STATUS_CONTROL_C_EXIT (Windows).
+func TestChildStatusCtrlC(t *testing.T) {
+	ctrlC := int64(0xC000013A)
+	for _, c := range []struct{ in, want int }{{-1, 130}, {int(ctrlC), 130}, {3, 3}} {
+		var x *ExitError
+		if err := childStatus(fakeExit(c.in)); !errors.As(err, &x) || x.Code != c.want {
+			t.Errorf("%d: %v", c.in, err)
+		}
+	}
+}
