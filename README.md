@@ -57,6 +57,25 @@ isardvdi version
 installation (same folders). In a terminal, `isardvdi` also says once a day when a newer version
 exists; it never installs anything by itself (`ISARDVDI_UPDATE_CHECK=0` turns the notice off).
 
+### Windows (native, no WSL)
+
+A single `isardvdi.exe` (the Go build in [`go/`](go/), the same commands as the Linux version), from
+the [GitHub Releases](https://github.com/jvidal86/isardvdi-cli/releases). In PowerShell (no
+administrator needed):
+
+```powershell
+irm https://raw.githubusercontent.com/jvidal86/isardvdi-cli/main/install.ps1 | iex
+```
+
+It checks the download against the release's `SHA256SUMS`, installs to
+`%LOCALAPPDATA%\Programs\isardvdi` and adds that folder to your PATH. `isardvdi update` installs a
+newer release later. It uses what Windows has or you install: the built-in OpenSSH client (`ssh`,
+`tunnel`), `mstsc` (`console --rdp`), [virt-viewer](https://virt-manager.org/download.html)
+(`console`, SPICE), [WireGuard for Windows](https://www.wireguard.com/install/) (`vpn up`, asks for
+administrator rights) and Edge for the Microsoft sign-in. The API key goes to Windows Credential
+Manager; class schedules become Task Scheduler tasks. Windows-specific limits (Firefox only for
+`--from-browser`, what is not yet tried on a real PC) are in [go/PORTING.md](go/PORTING.md).
+
 ## First run
 
 ```sh
