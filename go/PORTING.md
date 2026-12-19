@@ -22,7 +22,7 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | tunnel | done | `ssh.go`: specs as bash (leading zeros decimal, host checked, a local port given twice refused), all checked and the local ports tested before any request; busy = something answers a dial on 127.0.0.1 OR it can't be listened on (Windows lets a bind on 127.0.0.1 through a 0.0.0.0 listener); hint `ss -ltnp` / `netstat -ano | findstr`. Tests: `connect_test.go` (test_tunnel.sh 1-3, including the real-listener check) |
 | viewer | done | `viewer.go`: v4 then v3 path, file or JSON `content`, `hardenVV`; `.vv` in XDG_RUNTIME_DIR / `%LOCALAPPDATA%\isardvdi-cli` / config dir, symlink refused, owner checked, mode 600, atomic; content never printed. Tests: `viewer_test.go` (test_security.sh SPICE hardening) |
 | console | done (Windows SPICE clipboard: unverified, see limits) | `viewer.go`: start if needed, `--rdp` checks the WireGuard interface (get-info list or object) and waits for the guest IP, 10 tries for the viewer data, file in a private 700 folder removed when the viewer exits (Ctrl-C included). SPICE: remote-viewer (Windows: PATH, else the newest `VirtViewer*\bin` under Program Files), clipboard off for others' desktops through a private `XDG_CONFIG_HOME`. RDP: `hardenRDP`; FreeRDP (`+dynamic-resolution`, `/clipboard`/`-clipboard`) or Remmina; Windows `mstsc` with CRLF and the guest password as a DPAPI `password 51:b:` blob (`internal/dpapi`), never on a command line nor in Credential Manager; mstsc asks if that fails. `--browser`: `xdg-open` / `rundll32 url.dll,FileProtocolHandler` (never cmd.exe), URL plain https, no quote/backslash. Tests: `viewer_test.go` (test_security.sh/test_audit.sh RDP vectors), `connect_unix_test.go` |
-| vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
+| vpn, vpn-config, vpn-reload | done | `vpn status [--json]`/`up`/`down`/`config [--apply]`/`reload` (alias `restart`), `vpn` alone = config, `vpn-restart`. Allow-list, networks, routes, MTU in `internal/wgconf` (every case of test_security/test_audit/test_reaudit, `wgconf_test.go`); commands in `commands/vpn.go`, test_vpn.sh ported in `vpn_test.go` (exact argv of ip/nmcli/sudo/pkexec/wg-quick and wireguard.exe, for both systems). Linux as bash (NetworkManager, else wg-quick via sudo / sudo -n / pkexec). Windows: `wireguard.exe /installtunnelservice <conf>` / `/uninstalltunnelservice isard-vpn`, state from the `WireGuardTunnel$isard-vpn` service (`internal/wgwin`, read with user rights), local networks from the adapters. Hooks: `vpn` keeps them; the hooks must skip `vpn status`. Not ported on purpose: test_security "your VPN config passes" and test_reaudit "this computer's gateway/DNS are listed" read the real machine (the same parsing is tested on fakes). Linux tests only so far |
 | apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
 | deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c; section 4 is start/stop/status/extend's, section 5's ssh runs and the 5b ones through ssh wait for `ssh`, their helpers are tested here; section 7 dispatch: `registry_test.go`). Linux tests only so far |
 | bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
@@ -39,7 +39,10 @@ name incl. non-string names and non-UUID ids (`match`), `exp` claim never evalua
 (`auth`), private files written atomically with no temp file left (`config.WriteFile`), secret
 store never loses a secret to a half-working keyring and never turns "keyring locked" into "no
 key" (`secrets`), tokens only over HTTPS, never follow a redirect, API key / browser token never
-trigger a sign-in on 401 (`api`), config parsed never executed (`config`).
+trigger a sign-in on 401 (`api`), config parsed never executed (`config`), VPN config allow-list,
+private networks that miss the local ones (LAN, gateway, DNS), routes remembered and changes
+confirmed in a terminal, checked again before every root/administrator use, written atomically
+private and never printed (`wgconf`, `commands/vpn.go`).
 
 Done for ssh/tunnel/viewer/console: RDP hardening (`hardenRDP`, test_security + test_audit
 vectors), SPICE hardening (`hardenVV`), ssh option injection (server bastion host/port/target,
@@ -54,8 +57,8 @@ the child and the program survives to clean up (`TestCtrlCDoesNotKillUs`), viewe
 Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
-`check_vpn_conf` (accept/refuse list, routes confirmation), `desktop_state`/`desktop_ip` cleaning
-at use sites, helper file ownership checks, `jwt_exp` float -> integer at every use.
+`desktop_state`/`desktop_ip` cleaning at use sites, helper file ownership checks, `jwt_exp`
+float -> integer at every use.
 
 ## Sign-in (the riskiest piece) - what is known
 
@@ -89,7 +92,26 @@ real portal:
 
 - Chrome/Edge cookies are encrypted with app-bound encryption: `apikey create --from-browser`
   cannot read them. Firefox and the paste-the-cookie fallback are the supported paths.
-- The VPN (WireGuard tunnel service) needs administrator rights.
+- The VPN (WireGuard for Windows' tunnel service) needs administrator rights: run from an elevated
+  terminal, `vpn up/down` calls wireguard.exe directly; otherwise it starts that one wireguard.exe
+  call through the UAC prompt (ShellExecute "runas", no window) and then waits up to 30 s for the
+  service to run or go, since a program started that way can't be waited for. A dismissed prompt
+  stops with "nothing was changed"; no prompt is possible from a session without a desktop.
+- wireguard.exe does **not** copy the config: the service runs as SYSTEM with the path on its command
+  line and reads the file at every start, and it starts with Windows until `vpn down` uninstalls it.
+  So the file must stay where it is while the service is installed (`forget` must refuse then, see
+  `vpnConfInUse`), the check before `up` is not the last read (only the user can change the file),
+  and the config folder must be inside the user's profile (`ISARDVDI_CONFIG_DIR` elsewhere is
+  refused for `up`). `config --apply` and `reload` restart it as uninstall + install, so from a
+  terminal that isn't elevated they show the UAC prompt twice. `down` also removes our service when
+  it is installed but stopped (it would start again with Windows), and waits until it has fully
+  stopped, since wireguard.exe's uninstall returns before that and an install over it would fail.
+- `internal/wgwin` (UAC, service state with user rights, adapters) is built and vetted only: it has
+  not run on Windows yet.
+- A tunnel the WireGuard app runs (a config imported there, even under the same name) is "other":
+  `down`/`reload` leave it alone and `up` won't replace it, as with another tool's tunnel on Linux.
+- No WSL MTU default on native Windows (no WSL NAT); `ISARDVDI_VPN_MTU` still applies. The Linux build
+  running inside WSL keeps the 1280 default, as bash.
 - An unsigned `.exe` triggers SmartScreen until it is code-signed.
 - `console --rdp` uses mstsc. mstsc ignores a plain `password:s:`, so the guest password goes into
   the private `.rdp` as a DPAPI blob for this user (`password 51:b:`); where policy forbids saved
@@ -111,7 +133,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth commands config dpapi jsonx match sanitize secrets sshkey validate; do
+    for p in api auth commands config dpapi jsonx match sanitize secrets sshkey validate wgconf; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.

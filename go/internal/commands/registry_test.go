@@ -66,3 +66,18 @@ func TestBashCommandsMatchTheBashDispatcher(t *testing.T) {
 		}
 	}
 }
+
+func TestHooksSkipVPNStatusAndNoHooksCommands(t *testing.T) {
+	saved := hooks
+	t.Cleanup(func() { hooks = saved })
+	var ran []string
+	hooks = nil
+	registerHook(1, func(e *Env, name string, args []string) { ran = append(ran, name) })
+	RunHooks(&Env{}, "vpn", []string{"status", "--json"})
+	RunHooks(&Env{}, "init", nil)
+	RunHooks(&Env{}, "vpn", []string{"up"})
+	RunHooks(&Env{}, "list", nil)
+	if strings.Join(ran, " ") != "vpn list" {
+		t.Errorf("hooks ran for: %v", ran)
+	}
+}

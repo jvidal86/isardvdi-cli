@@ -85,6 +85,10 @@ func RunHooks(e *Env, name string, args []string) {
 	if s, ok := Lookup(name); ok && s.NoHooks {
 		return
 	}
+	// The tray asks "vpn status" each time its menu opens: no network, no notes (as bash).
+	if name == "vpn" && len(args) > 0 && args[0] == "status" {
+		return
+	}
 	for _, h := range hooks {
 		h.run(e, name, args)
 	}
