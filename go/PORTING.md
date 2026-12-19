@@ -20,10 +20,11 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | rename, extend | done | rename: your own desktop only, name checked before any request, `--restart` = stop (wait, 2 s polls) -> edit -> start; never edits a desktop that didn't stop. extend: every `description_code` of the portal's `extend_desktop_timeout` explained (two more than bash: `desktop_no_timeout_rule`, `desktop_extend_time_too_short`); the new time from `scheduled.shutdown` (UTC `%Y-%m-%dT%H:%M%z`) shown in local time; a 5xx keeps exit 75. Linux tests only so far |
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
-| apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
+| apikey (create/status/print/qr/revoke/pull) | done | `commands/apikey*.go`, tests `apikey_test.go`, `apikey_qr_test.go`. `--from-browser`: `internal/browsertoken` (Firefox on Linux and Windows; Chromium family incl. Vivaldi on Linux, v10/v11, key from Secret Service or KWallet; pure-Go SQLite on a private copy with its `-wal`), else the paste fallback. Hooks `migrateSecrets`, `apikeyAutoRenew`, `apikeyExpiryWarning` registered (they skip `vpn status`). `qr`: pure-Go encoder (`rsc.io/qr`), half blocks on the alternate screen, Ctrl-C leaves it (exit 130); tested in a real pty too. `pull`: `commands/peer.go` (shared with `web`). Revoke note changed on purpose: the portal now checks keys against `users.api_key` (`api_key_revoked`), so revoking stops the copies. Linux tests only so far |
 | deployments, deployment, students, bastion | todo | |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
-| media, template, forget | todo | |
+| media, template | todo | |
+| forget | done | `commands/forget.go`, `forget_test.go`: refuses while the `isard-vpn` interface is up with the VPN file there (wg-quick needs it); deletes both sign-in profiles (`sso-profile` and bash's `browser-profile`) |
 | update, version | version done | update: replace the binary from GitHub Releases |
 
 ## Invariants carried over from the bash tests (each needs a Go test)
@@ -34,6 +35,17 @@ name incl. non-string names and non-UUID ids (`match`), `exp` claim never evalua
 store never loses a secret to a half-working keyring and never turns "keyring locked" into "no
 key" (`secrets`), tokens only over HTTPS, never follow a redirect, API key / browser token never
 trigger a sign-in on 401 (`api`), config parsed never executed (`config`).
+apikey/forget (`apikey*_test.go`, `forget_test.go`, `browsertoken`): a new or pulled key is checked
+(JWT shape, `type`/`session_id`, numeric `exp`, same account) before it is stored; another
+account's browser session is never sent; two logged-in accounts without a user id are refused;
+cookie databases read from a private copy, deleted at once; the key never printed (`print` refuses
+a terminal) and never on a command line (QR built in-process, PNG on the helper's stdin); peer ssh
+runs fixed words only, `-T -o ForwardAgent=no -o ForwardX11=no --`, destination validated; the
+renewal hook is throttled to once an hour and never stops the command; a failed server revoke
+still deletes the local key; the Qt helper's ownership is checked (`check_helper`).
+Not ported, with reason: the keyring self-tests of `test_apikey.sh` (covered by `secrets`);
+"window helper installed/refuses empty input" (bash's Python helper, reused unchanged);
+"inherited `_ISARDVDI_LOGIN_TOKEN`" (no such variable here: `auth.Auth.ForceLoginToken`).
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
 `check_vpn_conf` (accept/refuse list, routes confirmation), RDP file hardening
@@ -72,7 +84,12 @@ real portal:
 ## Known limits on Windows
 
 - Chrome/Edge cookies are encrypted with app-bound encryption: `apikey create --from-browser`
-  cannot read them. Firefox and the paste-the-cookie fallback are the supported paths.
+  cannot read them. Firefox (also the Microsoft Store one) and the paste-the-cookie fallback are
+  the supported paths; the command says so when it falls back.
+- `apikey qr --window`: no window helper (bash's is Python/Qt). A terminal too small for the code
+  says how big it must be.
+- `apikey pull` runs the other computer's isardvdi through a POSIX shell command (as bash): the
+  other computer must be the Linux one. This one may be Windows (built-in OpenSSH `ssh.exe`).
 - The VPN (WireGuard tunnel service) needs administrator rights.
 - An unsigned `.exe` triggers SmartScreen until it is code-signed.
 
@@ -85,7 +102,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth commands config jsonx match sanitize secrets validate; do
+    for p in api auth browsertoken commands config jsonx match sanitize secrets validate; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
