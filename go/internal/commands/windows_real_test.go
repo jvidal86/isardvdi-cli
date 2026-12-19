@@ -34,6 +34,7 @@ func TestRealTaskScheduler(t *testing.T) {
 	})
 	s.e.Exec, s.e.LookPath = nil, nil // the real schtasks.exe
 	selfPath = os.Executable          // a real program path (schedEnv restores the fake one)
+	userSID = currentUserSID          // the real SID, as a user's task gets it
 	const name = "t-ci"
 	t.Cleanup(func() { exec.Command("schtasks.exe", "/Delete", "/TN", taskName(name), "/F").Run() })
 

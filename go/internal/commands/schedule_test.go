@@ -157,6 +157,9 @@ type schedT struct {
 // program is a fake, and which has an API key.
 func schedEnv(t *testing.T, goos string, vars map[string]string) *schedT {
 	t.Helper()
+	oldSID := userSID // the fake tasks name the user from USERDOMAIN/USERNAME, even on Windows
+	userSID = func() string { return "" }
+	t.Cleanup(func() { userSID = oldSID })
 	f := schedAPI()
 	cl := schedHTTP(t, f)
 	home := t.TempDir()
