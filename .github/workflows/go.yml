@@ -32,6 +32,15 @@ jobs:
         if: runner.os == 'Linux'
         run: GOOS=windows go vet ./...
       - run: go test ./...
+        env:
+          # The runner is thrown away: on Windows also test against the real Task Scheduler,
+          # services and adapters (windows_real_test.go).
+          ISARDVDI_TEST_WINDOWS: ${{ runner.os == 'Windows' && '1' || '' }}
+      - name: The real-Windows tests, verbose
+        if: runner.os == 'Windows'
+        env:
+          ISARDVDI_TEST_WINDOWS: '1'
+        run: go test -count=1 -v -run 'TestReal' ./internal/commands
   build:
     needs: test
     runs-on: ubuntu-latest
