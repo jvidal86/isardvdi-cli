@@ -21,11 +21,13 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
 | apikey (create/status/print/qr/revoke/pull) | done | `commands/apikey*.go`, tests `apikey_test.go`, `apikey_qr_test.go`. `--from-browser`: `internal/browsertoken` (Firefox on Linux and Windows; Chromium family incl. Vivaldi on Linux, v10/v11, key from Secret Service or KWallet; pure-Go SQLite on a private copy with its `-wal`), else the paste fallback. Hooks `migrateSecrets`, `apikeyAutoRenew`, `apikeyExpiryWarning` registered (they skip `vpn status`). `qr`: pure-Go encoder (`rsc.io/qr`), half blocks on the alternate screen, Ctrl-C leaves it (exit 130); tested in a real pty too. `pull`: `commands/peer.go` (shared with `web`). Revoke note changed on purpose: the portal now checks keys against `users.api_key` (`api_key_revoked`), so revoking stops the copies. Linux tests only so far |
-| deployments, deployment, students, bastion | todo | |
+| deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c; section 4 is start/stop/status/extend's, section 5's ssh runs and the 5b ones through ssh wait for `ssh`, their helpers are tested here; section 7 dispatch: `registry_test.go`). Linux tests only so far |
+| bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
-| media, template | todo | |
+| media | done | `media.go`: list/status/add/desktop/installs. Your own media win over shared ones; the shared list is optional, your own failing is an error; `add` never retries the POST, waits on `e.Now` with only temporary errors retried, `ISARDVDI_MEDIA_TIMEOUT` checked before creating; `installs FILTER` is a case-insensitive regexp (plain text if it isn't one). Tests: `media_test.go` (test_media.sh sections 2-4 and 6's hardware check; section 1 is `internal/api`'s, 6's viewer check waits for `viewer`) |
+| template | done | `template.go`: list/create. Desktop by bash's `find_desktop` (your own), must be Stopped; every `--group` found (exact name or id, `validate.ID`) before the POST. Tests: `template_test.go` (test_media.sh sections 5, 6) |
 | forget | done | `commands/forget.go`, `forget_test.go`: refuses while the `isard-vpn` interface is up with the VPN file there (wg-quick needs it); deletes both sign-in profiles (`sso-profile` and bash's `browser-profile`) |
-| update, version | version done | update: replace the binary from GitHub Releases |
+| update, version | done | update: latest GitHub Release (release.yml), this system's binary checked against SHA256SUMS, downloads only from GitHub hosts (redirects too), written next to the program and renamed over it (Windows: the running .exe becomes .old, removed at the next run); --check; daily notice hook (not for dev builds, ISARDVDI_UPDATE_CHECK=0). Differs from bash on purpose: releases, not commits (bash: git pull / install.sh at main) | 
 
 ## Invariants carried over from the bash tests (each needs a Go test)
 
@@ -46,6 +48,8 @@ still deletes the local key; the Qt helper's ownership is checked (`check_helper
 Not ported, with reason: the keyring self-tests of `test_apikey.sh` (covered by `secrets`);
 "window helper installed/refuses empty input" (bash's Python helper, reused unchanged);
 "inherited `_ISARDVDI_LOGIN_TOKEN`" (no such variable here: `auth.Auth.ForceLoginToken`).
+
+Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
 `check_vpn_conf` (accept/refuse list, routes confirmation), RDP file hardening
@@ -102,7 +106,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth browsertoken commands config jsonx match sanitize secrets validate; do
+    for p in api auth browsertoken commands config jsonx match sanitize secrets sshkey validate; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
