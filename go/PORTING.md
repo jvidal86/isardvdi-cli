@@ -6,7 +6,23 @@ the bash dispatcher). CI (`.github/workflows/go.yml`) runs every test on Linux a
 (windows-latest), plus real-Windows tests there (`TestReal*`: Task Scheduler, service query,
 adapters, clipboard), and installs the built `.exe` with `install.ps1` in PowerShell 7 and in
 Windows PowerShell 5.1 (`irm | iex` style). What only a real Windows PC can show is listed at the
-end ("Real Windows PC checklist"). Rule: **a change goes
+end ("Real Windows PC checklist").
+
+**Run on a real Windows PC (2026-12-19, Windows 11 Home 26300, a normal user without
+administrator rights, local account; fake portal, never the real one):**
+- every package's tests natively (14 of 14), `TestRealTaskScheduler` (create, query, disable,
+  enable, remove a task in `\IsardVDI\` as a normal user, UserId = SID), `TestRealServiceAndAdapters`,
+  the Credential Manager round trip (2000-byte secret);
+- the real `isardvdi.exe` against `cmd/fakeportal`: `version`, `list` (control characters
+  neutralised), `status`, `vpn status [--json]` (real service query), `vpn config` (correctly refused:
+  that PC's WireGuard app tunnel already holds the address and network), `viewer` (the `.vv` in
+  `%LOCALAPPDATA%\isardvdi-cli`, USB lines off, access for the user, SYSTEM and Administrators only),
+  `ssh`/`tunnel` (VPN-down hint), `students`, `schedule list --json`, `web extension`, `forget`
+  (deleted the `.vv`), a config folder on `D:` refused;
+- a real scheduled class start: `schedule add` -> the task fired 2 min before the slot, ran
+  `isardvdi.exe schedule run NAME --from-timer` as the user, logged to `schedule.log`, `schedule
+  list` showed it as `last:`, `schedule remove` deleted the task. (That run had no API key, which is
+  how the missing log of a failed timer run was found and fixed.) Rule: **a change goes
 into `internal/` once and ships on both systems.** OS-specific code lives only in
 `internal/fsperm` (file permissions), `internal/secrets/running_*.go` (is a keyring there?)
 and, later, `internal/platform/{linux,windows}` (VPN, viewer, clipboard, browser lookup).
@@ -168,8 +184,8 @@ real portal:
   verified on Windows**: check that copy/paste is off in a student's console before relying on it.
 - `schedule` on Windows (Task Scheduler): `TestRealTaskScheduler` creates, queries, disables,
   enables and removes a real task on CI's Windows (UTF-16LE XML accepted, `InteractiveToken`, weekly
-  triggers 2 min early). The CI user is an administrator on a local account: a normal user and a
-  school (Azure AD) account are not tried yet. `<UserId>` is the user's SID (a name like
+  triggers 2 min early), and on a real PC as a normal user, where a task also fired (see the top).
+  A school (Azure AD) account is not tried yet. `<UserId>` is the user's SID (a name like
   `AzureAD\Name` may not map), else `DOMAIN\user`. Not checked: that the task fires and the toast
   (shown under Windows PowerShell's app id) appears. If the toast never shows, the log and
   `schedule list` still have the result, and the phone push (ntfy) works the same.
