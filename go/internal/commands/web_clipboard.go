@@ -4,10 +4,11 @@ package commands
 // emptied if it is still there (bash: web_clipboard and lib/secret_clipboard.py). The session is
 // never on a command line.
 //
-// Linux: bash's Qt helper, kept rather than ported to wl-copy/xclip/xsel: those offer the
-// clipboard ONE type per run, so they can't offer the text together with the
-// "x-kde-passwordManagerHint" mark that keeps it out of Klipper's history; and on X11 some
-// process must stay alive to own the clipboard and empty it later (the helper forks for that).
+// Linux: bash's Qt helper, kept rather than ported to xclip/xsel/wl-copy: xclip and xsel offer
+// ONE type per run, so they can't offer the text together with the "x-kde-passwordManagerHint"
+// mark that keeps it out of Klipper's history (recent wl-copy has --sensitive for that, Wayland
+// only); and something must stay alive to empty the clipboard after 60 s only if it still holds
+// the session (the helper forks and does both, on X11 and Wayland).
 // WSL (the Linux build there): the Windows clipboard through powershell.exe, as bash does.
 // Windows: internal/clipboard (Win32), and a detached copy of this program empties it.
 
@@ -144,7 +145,8 @@ func qtClipboard(e *Env, tkn string) error {
 		return errNoClipboard
 	}
 	if _, err := os.Stat(helper); err != nil {
-		return errNoClipboard
+		// A Go-only install has no bash helpers.
+		return fmt.Errorf("No clipboard helper here (%s, installed with the bash version). Use: isardvdi web pull --print | <your clipboard tool>", helper)
 	}
 	if err := checkHelper(helper); err != nil {
 		return err

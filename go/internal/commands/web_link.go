@@ -171,12 +171,21 @@ func webLink(e *Env, args []string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	rest, err := withoutLinkBlock(string(old))
+	// A file saved by Windows' Notepad may start with a UTF-8 byte order mark: it stays first.
+	// A UTF-16 one (PowerShell's '>' writes those) would be corrupted by UTF-8 lines: refused.
+	bom, text := "", string(old)
+	if strings.HasPrefix(text, "\xef\xbb\xbf") {
+		bom, text = text[:3], text[3:]
+	}
+	if strings.ContainsRune(text, 0) {
+		return fmt.Errorf("Not changing %s: it isn't plain text (UTF-16?). Save it as UTF-8, then retry.", cfg)
+	}
+	rest, err := withoutLinkBlock(text)
 	if err != nil {
 		return fmt.Errorf("Not changing %s: %v", cfg, err)
 	}
 	// Ours goes first: ssh uses the first value it finds.
-	content := linkBlock(user, host, proxy)
+	content := bom + linkBlock(user, host, proxy)
 	if rest != "" {
 		content += "\n" + rest
 	}

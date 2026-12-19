@@ -3,6 +3,7 @@ package clipboard
 import (
 	"os"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -72,6 +73,8 @@ func TestRealClipboard(t *testing.T) {
 	if cleared, err := ClearIf(seq); err != nil || cleared || text(t) != "fake-other" {
 		t.Errorf("cleared someone else's copy: %v %v", cleared, err)
 	}
+	// A clipboard history service reads what was copied: that must not count as a change.
+	time.Sleep(3 * time.Second)
 	if cleared, err := ClearIf(seq2); err != nil || !cleared || text(t) != "" {
 		t.Errorf("not cleared: %v %v", cleared, err)
 	}

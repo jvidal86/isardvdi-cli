@@ -84,6 +84,7 @@ func newWebEnv(t *testing.T) *webEnv {
 	cl.HTTP = srv.Client()
 	a.Env.HTTP, a.Env.cfg = cl, nil
 	w := &webEnv{akEnv: a, p: p, url: srv.URL, runErr: map[string]error{}}
+	a.GOOS = "linux" // the same expectations when the tests run on Windows; tests set "windows"
 	a.vars["DBUS_SESSION_BUS_ADDRESS"] = ""
 	a.LookPath = func(n string) (string, error) {
 		switch n {
@@ -125,8 +126,8 @@ func newWebEnv(t *testing.T) *webEnv {
 	return w
 }
 
-// code is the exit status main would give err.
-func code(err error) int {
+// webExitCode is the exit status main would give err.
+func webExitCode(err error) int {
 	var xe *ExitError
 	switch {
 	case err == nil:
@@ -200,13 +201,13 @@ func TestWebKeepaliveFailures(t *testing.T) {
 
 	w := newWebEnv(t)
 	err := Web(w.Env, []string{"keepalive"})
-	if code(err) != 3 || len(w.p.requests()) != 0 || !strings.Contains(err.Error(), "sign in") || strings.Contains(err.Error(), "Firefox") {
-		t.Errorf("no session in the browser: %d %v %q", code(err), err, w.p.requests())
+	if webExitCode(err) != 3 || len(w.p.requests()) != 0 || !strings.Contains(err.Error(), "sign in") || strings.Contains(err.Error(), "Firefox") {
+		t.Errorf("no session in the browser: %d %v %q", webExitCode(err), err, w.p.requests())
 	}
 	w.reset()
 	w.GOOS = "windows"
 	err = Web(w.Env, []string{"keepalive"})
-	if code(err) != 3 || !strings.Contains(err.Error(), "only Firefox") {
+	if webExitCode(err) != 3 || !strings.Contains(err.Error(), "only Firefox") {
 		t.Errorf("Windows: says only Firefox is read: %v", err)
 	}
 	w.GOOS = ""
@@ -215,32 +216,32 @@ func TestWebKeepaliveFailures(t *testing.T) {
 	w.found, w.foundErr = old, nil
 	w.p.code, w.p.answer = 401, `{"error":"invalid_session"}`
 	err = Web(w.Env, []string{"keepalive"})
-	if code(err) != 4 || !strings.Contains(err.Error(), "sign in") || !strings.Contains(err.Error(), "may not have saved it yet") {
-		t.Errorf("401 with the browser's old token: %d %v", code(err), err)
+	if webExitCode(err) != 4 || !strings.Contains(err.Error(), "sign in") || !strings.Contains(err.Error(), "may not have saved it yet") {
+		t.Errorf("401 with the browser's old token: %d %v", webExitCode(err), err)
 	}
 	w.reset()
 	w.found = fresh
 	w.p.code = 403
 	err = Web(w.Env, []string{"keepalive"})
-	if code(err) != 4 || strings.Contains(err.Error(), "may not have saved") {
-		t.Errorf("403, still-valid token: no hint: %d %v", code(err), err)
+	if webExitCode(err) != 4 || strings.Contains(err.Error(), "may not have saved") {
+		t.Errorf("403, still-valid token: no hint: %d %v", webExitCode(err), err)
 	}
 	w.reset()
 	w.found = old
 	w.p.abort = true
 	err = Web(w.Env, []string{"keepalive"})
-	if code(err) != 75 || !strings.Contains(err.Error(), "(HTTP 000)") {
-		t.Errorf("no answer: %d %v", code(err), err)
+	if webExitCode(err) != 75 || !strings.Contains(err.Error(), "(HTTP 000)") {
+		t.Errorf("no answer: %d %v", webExitCode(err), err)
 	}
 	w.reset()
 	w.p.abort, w.p.code, w.p.answer = false, 502, "<html>bad gateway</html>"
-	if err = Web(w.Env, []string{"keepalive"}); code(err) != 75 {
-		t.Errorf("server error: %d %v", code(err), err)
+	if err = Web(w.Env, []string{"keepalive"}); webExitCode(err) != 75 {
+		t.Errorf("server error: %d %v", webExitCode(err), err)
 	}
 	w.reset()
 	w.p.code, w.p.answer = 400, "\x1b[31mbad\x1b[0m"
-	if err = Web(w.Env, []string{"keepalive"}); code(err) != 1 || strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), "HTTP 400 on POST /authentication/renew") {
-		t.Errorf("another answer: exit 1, cleaned: %d %q", code(err), err)
+	if err = Web(w.Env, []string{"keepalive"}); webExitCode(err) != 1 || strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), "HTTP 400 on POST /authentication/renew") {
+		t.Errorf("another answer: exit 1, cleaned: %d %q", webExitCode(err), err)
 	}
 	w.reset()
 	w.p.code, w.p.answer = 200, `{"token":"not-a-jwt"}`
@@ -253,13 +254,13 @@ func TestWebKeepaliveFailures(t *testing.T) {
 	}
 	w.reset()
 	w.found = "x.y\nX-Evil: 1.z"
-	if err = Web(w.Env, []string{"keepalive"}); code(err) != 1 || len(w.p.requests()) != 0 {
+	if err = Web(w.Env, []string{"keepalive"}); webExitCode(err) != 1 || len(w.p.requests()) != 0 {
 		t.Errorf("junk from the browser never reaches a header: %v", err)
 	}
 	w.reset()
 	findBrowserToken = func(*Env, string, time.Duration, bool) (string, error) { return "", errLookupInterrupted }
-	if err = Web(w.Env, []string{"keepalive"}); code(err) != 130 {
-		t.Errorf("Ctrl-C during the lookup: %d", code(err))
+	if err = Web(w.Env, []string{"keepalive"}); webExitCode(err) != 130 {
+		t.Errorf("Ctrl-C during the lookup: %d", webExitCode(err))
 	}
 }
 
@@ -303,6 +304,9 @@ func TestCheckSharedToken(t *testing.T) {
 // ---- 5: web pull from the other computer
 
 func TestWebPullFromTheOtherComputer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux clipboard helper's checks (checkHelper) are Unix only")
+	}
 	w := newWebEnv(t)
 	w.setKey(t, akKey(akUID, 60*24*time.Hour))
 	fresh := webLogin(akUID, time.Hour)
@@ -478,7 +482,7 @@ func TestWebReceiveAndPullHere(t *testing.T) {
 	// It has ended: exit 4, file removed.
 	w.reset()
 	w.p.code, w.p.answer = 401, "{}"
-	if err := Web(w.Env, []string{"pull"}); code(err) != 4 {
+	if err := Web(w.Env, []string{"pull"}); webExitCode(err) != 4 {
 		t.Errorf("ended: %v", err)
 	}
 	if _, err := os.Stat(file); err == nil {
@@ -513,7 +517,7 @@ func TestWebToken(t *testing.T) {
 	}
 	w.reset()
 	w.found, w.foundErr = "", browsertoken.ErrNone
-	if err := Web(w.Env, []string{"token"}); code(err) != 3 || w.out.Len() != 0 {
+	if err := Web(w.Env, []string{"token"}); webExitCode(err) != 3 || w.out.Len() != 0 {
 		t.Errorf("no browser session: %v", err)
 	}
 }
@@ -595,12 +599,15 @@ func TestWebClipboardWSL(t *testing.T) {
 }
 
 func TestWebClipboardQtHelper(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux clipboard helper's checks (checkHelper) are Unix only")
+	}
 	w := newWebEnv(t)
 	w.GOOS = "linux"
 	data := t.TempDir()
 	w.vars["XDG_DATA_HOME"] = data
-	if err := webClipboard(w.Env, "fake-session"); !errors.Is(err, errNoClipboard) || len(w.calls) != 0 {
-		t.Errorf("no helper: %v", err)
+	if err := webClipboard(w.Env, "fake-session"); err == nil || !strings.Contains(err.Error(), "No clipboard helper") || !strings.Contains(err.Error(), "--print") || len(w.calls) != 0 {
+		t.Errorf("no helper (a Go-only install): %v", err)
 	}
 	helper := filepath.Join(data, "isardvdi-cli", "secret_clipboard.py")
 	os.MkdirAll(filepath.Dir(helper), 0o755)
@@ -678,6 +685,9 @@ func TestWebExtensionDefaultFolder(t *testing.T) {
 		t.Errorf("Windows: %s", d)
 	}
 	// WSL: the Windows user's folder.
+	if runtime.GOOS == "windows" {
+		return // WSL paths are Linux paths
+	}
 	w.GOOS = "linux"
 	os.WriteFile(vpnOSRelease, []byte("5.15-microsoft-standard-WSL2"), 0o644)
 	w.LookPath = func(n string) (string, error) { return "/x/" + n, nil }
@@ -701,13 +711,14 @@ func TestWebExtensionDefaultFolder(t *testing.T) {
 func linkEnv(t *testing.T) (*webEnv, string) {
 	w := newWebEnv(t)
 	home := t.TempDir()
-	w.vars["HOME"] = home
+	w.vars["HOME"], w.vars["USERPROFILE"] = home, home
 	os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
 	return w, filepath.Join(home, ".ssh", "config")
 }
 
 func TestWebLink(t *testing.T) {
 	w, cfg := linkEnv(t)
+	w.GOOS = runtime.GOOS // a real temporary path for cloudflared
 	os.WriteFile(cfg, []byte("Host work\n    HostName work.example\n"), 0o644)
 	cf := filepath.Join(t.TempDir(), "cloudflared")
 	w.LookPath = func(n string) (string, error) {
@@ -794,6 +805,25 @@ func TestWebLinkKeepsTheRestByteForByte(t *testing.T) {
 			t.Error("written through the link")
 		}
 	}
+	// Notepad's UTF-8 byte order mark stays first; a UTF-16 file is refused, untouched.
+	os.Remove(cfg)
+	os.WriteFile(cfg, []byte("\xef\xbb\xbfHost a\r\n"), 0o600)
+	w.reset()
+	if err := Web(w.Env, []string{"link", "y.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(cfg); string(b) != "\xef\xbb\xbf"+linkBlock("", "y.example", "")+"\nHost a\r\n" {
+		t.Errorf("BOM: %q", b)
+	}
+	utf16 := "\xff\xfeH\x00o\x00s\x00t\x00"
+	os.WriteFile(cfg, []byte(utf16), 0o600)
+	w.reset()
+	if err := Web(w.Env, []string{"link", "y.example"}); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Errorf("UTF-16: %v", err)
+	}
+	if b, _ := os.ReadFile(cfg); string(b) != utf16 {
+		t.Error("UTF-16 file changed")
+	}
 	// No file yet: just our entry.
 	w2, cfg2 := linkEnv(t)
 	if err := Web(w2.Env, []string{"link", "y.example"}); err != nil {
@@ -832,7 +862,7 @@ func TestWebLinkRefusals(t *testing.T) {
 	if _, err := os.Stat(cfg); err == nil {
 		t.Error("written")
 	}
-	// A cloudflared path a shell would expand.
+	// A cloudflared path a shell would expand (Windows: what cmd would expand, or a quote).
 	for _, p := range []string{"/opt/a$(id)/cloudflared", "/opt/a\"b/cloudflared", "/opt/100%h/cloudflared", "/opt/a`id`/cloudflared"} {
 		w, _ := linkEnv(t)
 		w.LookPath = func(n string) (string, error) {
@@ -843,6 +873,21 @@ func TestWebLinkRefusals(t *testing.T) {
 		}
 		if err := Web(w.Env, []string{"link", "h.example", "--cloudflare"}); err == nil || !strings.Contains(err.Error(), "Unusual cloudflared path") {
 			t.Errorf("%q: %v", p, err)
+		}
+	}
+	for p, ok := range map[string]bool{`C:\Tools\a"b\cloudflared.exe`: false, `C:\Tools\100%PATH%\cloudflared.exe`: false,
+		`C:\Tools\a$b (x86)\cloudflared.exe`: true} {
+		w, _ := linkEnv(t)
+		w.GOOS = "windows"
+		w.LookPath = func(n string) (string, error) {
+			if n == "cloudflared" {
+				return p, nil
+			}
+			return "/usr/bin/ssh", nil
+		}
+		err := Web(w.Env, []string{"link", "h.example", "--cloudflare"})
+		if refused := err != nil && strings.Contains(err.Error(), "Unusual cloudflared path"); refused == ok {
+			t.Errorf("Windows %q: %v", p, err)
 		}
 	}
 }
