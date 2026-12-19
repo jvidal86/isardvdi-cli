@@ -180,3 +180,14 @@ func (e *Env) shutdownTime(t *target) string {
 	}
 	return ""
 }
+
+func init() {
+	register(Spec{Name: "rename", Order: HelpOrder("rename"), Run: Rename,
+		Help: `rename <name|id> <new-name> [--restart]
+    Rename a desktop (4-50 letters, digits, spaces, . _ -). IsardVDI only edits a stopped
+    desktop: --restart stops a running one, renames it and starts it again.`})
+	register(Spec{Name: "extend", Order: HelpOrder("extend"), Run: Extend,
+		Help: `extend <desktop> | <deployment> <student>
+    Postpone a started desktop's automatic shutdown and print the new time (as the
+    portal's "extend" button).`})
+}

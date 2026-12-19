@@ -101,3 +101,12 @@ func Status(e *Env, args []string) error {
 	_, err = e.Out.Write(b)
 	return err
 }
+
+func init() {
+	register(Spec{Name: "list", Aliases: []string{"ls"}, Order: HelpOrder("list"), Run: List,
+		Help: `list
+    List your desktops (name, state, IP, id).`})
+	register(Spec{Name: "status", Order: HelpOrder("status"), Run: Status,
+		Help: `status <desktop> | <deployment> <student>
+    Show one desktop's details as JSON.`})
+}

@@ -172,3 +172,14 @@ func Init(e *Env, args []string) error {
 	fmt.Fprintf(e.Out, "OK. Config saved to %s (no password is stored).\n", file)
 	return nil
 }
+
+func init() {
+	register(Spec{Name: "init", Order: HelpOrder("init"), Run: Init, NoHooks: true,
+		Help: `init
+    Interactive setup: URL, corporate account, default SSH user. Opens a browser for the
+    SAML (Microsoft) sign-in. No password is stored.`})
+	register(Spec{Name: "login", Order: HelpOrder("login"), Run: Login, NoHooks: true,
+		Help: `login
+    Interactive browser sign-in (when the silent refresh stops working, e.g. Microsoft asks
+    for the password). Refused while an API key is in use.`})
+}

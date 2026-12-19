@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"runtime"
 	"time"
 
 	"golang.org/x/term"
@@ -18,6 +20,7 @@ import (
 	"github.com/jvidal86/isardvdi-cli/internal/fsperm"
 	"github.com/jvidal86/isardvdi-cli/internal/secrets"
 	"github.com/jvidal86/isardvdi-cli/internal/sso"
+	"github.com/jvidal86/isardvdi-cli/internal/tty"
 )
 
 // Env is everything a command needs. Tests fill it with fakes.
@@ -33,6 +36,16 @@ type Env struct {
 	Terminal func() bool
 	SSO      func(context.Context, sso.Options) (string, error)
 	Sleep    func(time.Duration) // nil: time.Sleep (tests advance a fake clock)
+	// Exec runs an external program (ssh, wg, nmcli, a viewer...) and waits for it; nil: c.Run().
+	// Tests set a fake that records c.Path, c.Args, c.Env and plays the program.
+	Exec func(c *exec.Cmd) error
+	// LookPath finds a program; nil: exec.LookPath.
+	LookPath func(string) (string, error)
+	// Confirm asks a yes/no question on the terminal; nil: tty.Confirm. Tests set a fake.
+	Confirm func(question string) (bool, error)
+	// GOOS is the system the commands act for; "": runtime.GOOS. Tests set it to check the
+	// other system's paths (which program, which arguments) from one machine.
+	GOOS string
 
 	cfg    *config.Config
 	store  *secrets.Store
@@ -103,28 +116,43 @@ func (e *Env) API() (*api.Client, error) {
 	return e.client, nil
 }
 
-// Command is one isardvdi command.
-type Command func(e *Env, args []string) error
-
-// Registry maps every command name and alias to its implementation.
-var Registry = map[string]Command{
-	"list": List, "ls": List,
-	"status": Status,
-	"get":    Get,
-	"init":   Init,
-	"login":  Login,
-	"start":  Start,
-	"stop":   Stop,
-	"rename": Rename,
-	"extend": Extend,
+// run runs an external program through Exec.
+func (e *Env) run(c *exec.Cmd) error {
+	if e.Exec != nil {
+		return e.Exec(c)
+	}
+	return c.Run()
 }
 
-// NotPorted lists the commands of the bash version that this build doesn't have yet.
-var NotPorted = []string{
-	"ssh", "tunnel", "viewer", "vpn",
-	"vpn-config", "vpn-reload", "deployments", "deployment", "bastion", "web", "schedule",
-	"students", "console", "apikey", "media", "template", "forget", "update",
-	// aliases of the above
-	"forward", "spice", "vpn-restart", "deps", "dep", "schedules", "sched", "templates",
-	"api-key", "self-update", "upgrade",
+// lookPath finds a program through LookPath.
+func (e *Env) lookPath(name string) (string, error) {
+	if e.LookPath != nil {
+		return e.LookPath(name)
+	}
+	return exec.LookPath(name)
 }
+
+// confirm asks a yes/no question through Confirm.
+func (e *Env) confirm(q string) (bool, error) {
+	if e.Confirm != nil {
+		return e.Confirm(q)
+	}
+	return tty.Confirm(q)
+}
+
+// goos is the system the commands act for.
+func (e *Env) goos() string {
+	if e.GOOS != "" {
+		return e.GOOS
+	}
+	return runtime.GOOS
+}
+
+// ExitError ends the program with Code, printing Msg first if it isn't empty. ssh and tunnel
+// return it to pass on ssh's own exit status.
+type ExitError struct {
+	Code int
+	Msg  string
+}
+
+func (x *ExitError) Error() string { return x.Msg }

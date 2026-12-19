@@ -82,3 +82,13 @@ func Stop(e *Env, args []string) error {
 	}
 	return nil
 }
+
+func init() {
+	register(Spec{Name: "start", Order: HelpOrder("start"), Run: Start,
+		Help: `start <desktop> | <deployment> <student>
+    Start a desktop and wait until it reaches state "Started" with an IP (a student's:
+    "Started" only). See ISARDVDI_START_TIMEOUT.`})
+	register(Spec{Name: "stop", Order: HelpOrder("stop"), Run: Stop,
+		Help: `stop [--force] <desktop> | <deployment> <student>
+    Stop a desktop. --force re-issues stop after 0.5 s (a power-off).`})
+}

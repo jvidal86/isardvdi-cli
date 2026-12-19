@@ -32,3 +32,9 @@ func Get(e *Env, args []string) error {
 	_, err = fmt.Fprintln(e.Out, sanitize.Clean(string(body)))
 	return err
 }
+
+func init() {
+	register(Spec{Name: "get", Order: HelpOrder("get"), Run: Get,
+		Help: `get </api/path>
+    GET an API path and print the answer.`})
+}
