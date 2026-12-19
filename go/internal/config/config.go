@@ -97,6 +97,16 @@ func Save(dir string, c *Config) error {
 		}
 		fmt.Fprintf(&b, "%s=%s\n", kv[0], q)
 	}
+	// Keep every other line of the file (WEB_PEER, comments, a newer version's settings).
+	if old, err := os.ReadFile(File(dir)); err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(string(old), "\r\n", "\n"), "\n") {
+			k, _, _ := strings.Cut(strings.TrimSpace(line), "=")
+			if line == "" || k == "URL" || k == "USERNAME" || k == "SSH_USER" {
+				continue
+			}
+			b.WriteString(line + "\n")
+		}
+	}
 	return WriteFile(File(dir), []byte(b.String()))
 }
 

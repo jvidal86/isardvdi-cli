@@ -94,3 +94,23 @@ func TestLoadReadsBashCLocaleQuoting(t *testing.T) { // printf %q in a C locale:
 		t.Errorf("%+v %v", c, err)
 	}
 }
+
+func TestSaveKeepsOtherLines(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(File(dir), []byte("URL=https://old.example\n# mine\nWEB_PEER=isardvdi-peer\nSSH_USER=old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(dir, &Config{URL: "https://new.example", Username: "u", SSHUser: "isard"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(File(dir))
+	got := string(b)
+	for _, want := range []string{"URL=https://new.example\n", "WEB_PEER=isardvdi-peer\n", "# mine\n", "SSH_USER=isard\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "old") {
+		t.Errorf("old values kept:\n%s", got)
+	}
+}

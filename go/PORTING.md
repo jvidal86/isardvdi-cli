@@ -23,13 +23,13 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | viewer | done | `viewer.go`: v4 then v3 path, file or JSON `content`, `hardenVV`; `.vv` in XDG_RUNTIME_DIR / `%LOCALAPPDATA%\isardvdi-cli` / config dir, symlink refused, owner checked, mode 600, atomic; content never printed. Tests: `viewer_test.go` (test_security.sh SPICE hardening) |
 | console | done (Windows SPICE clipboard: unverified, see limits) | `viewer.go`: start if needed, `--rdp` checks the WireGuard interface (get-info list or object) and waits for the guest IP, 10 tries for the viewer data, file in a private 700 folder removed when the viewer exits (Ctrl-C included). SPICE: remote-viewer (Windows: PATH, else the newest `VirtViewer*\bin` under Program Files), clipboard off for others' desktops through a private `XDG_CONFIG_HOME`. RDP: `hardenRDP`; FreeRDP (`+dynamic-resolution`, `/clipboard`/`-clipboard`) or Remmina; Windows `mstsc` with CRLF and the guest password as a DPAPI `password 51:b:` blob (`internal/dpapi`), never on a command line nor in Credential Manager; mstsc asks if that fails. `--browser`: `xdg-open` / `rundll32 url.dll,FileProtocolHandler` (never cmd.exe), URL plain https, no quote/backslash. Tests: `viewer_test.go` (test_security.sh/test_audit.sh RDP vectors), `connect_unix_test.go` |
 | vpn, vpn-config, vpn-reload | done | `vpn status [--json]`/`up`/`down`/`config [--apply]`/`reload` (alias `restart`), `vpn` alone = config, `vpn-restart`. Allow-list, networks, routes, MTU in `internal/wgconf` (every case of test_security/test_audit/test_reaudit, `wgconf_test.go`); commands in `commands/vpn.go`, test_vpn.sh ported in `vpn_test.go` (exact argv of ip/nmcli/sudo/pkexec/wg-quick and wireguard.exe, for both systems). Linux as bash (NetworkManager, else wg-quick via sudo / sudo -n / pkexec). Windows: `wireguard.exe /installtunnelservice <conf>` / `/uninstalltunnelservice isard-vpn`, state from the `WireGuardTunnel$isard-vpn` service (`internal/wgwin`, read with user rights), local networks from the adapters. Hooks: `vpn` keeps them; the hooks must skip `vpn status`. Not ported on purpose: test_security "your VPN config passes" and test_reaudit "this computer's gateway/DNS are listed" read the real machine (the same parsing is tested on fakes). Linux tests only so far |
-| apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
+| apikey (create/status/print/qr/revoke/pull) | done | `commands/apikey*.go`, tests `apikey_test.go`, `apikey_qr_test.go`. `--from-browser`: `internal/browsertoken` (Firefox on Linux and Windows; Chromium family incl. Vivaldi on Linux, v10/v11, key from Secret Service or KWallet; pure-Go SQLite on a private copy with its `-wal`), else the paste fallback. Hooks `migrateSecrets`, `apikeyAutoRenew`, `apikeyExpiryWarning` registered (they skip `vpn status`). `qr`: pure-Go encoder (`rsc.io/qr`), half blocks on the alternate screen, Ctrl-C leaves it (exit 130); tested in a real pty too. `pull`: `commands/peer.go` (shared with `web`). Revoke note changed on purpose: the portal now checks keys against `users.api_key` (`api_key_revoked`), so revoking stops the copies. Linux tests only so far |
 | deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c; section 4 is start/stop/status/extend's, section 5's ssh runs and the 5b ones through ssh wait for `ssh`, their helpers are tested here; section 7 dispatch: `registry_test.go`). Linux tests only so far |
 | bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
 | media | done | `media.go`: list/status/add/desktop/installs. Your own media win over shared ones; the shared list is optional, your own failing is an error; `add` never retries the POST, waits on `e.Now` with only temporary errors retried, `ISARDVDI_MEDIA_TIMEOUT` checked before creating; `installs FILTER` is a case-insensitive regexp (plain text if it isn't one). Tests: `media_test.go` (test_media.sh sections 2-4 and 6's hardware check; section 1 is `internal/api`'s, 6's viewer check waits for `viewer`) |
 | template | done | `template.go`: list/create. Desktop by bash's `find_desktop` (your own), must be Stopped; every `--group` found (exact name or id, `validate.ID`) before the POST. Tests: `template_test.go` (test_media.sh sections 5, 6) |
-| forget | todo | |
+| forget | done | `commands/forget.go`, `forget_test.go`: refuses while the `isard-vpn` interface is up with the VPN file there (wg-quick needs it); deletes both sign-in profiles (`sso-profile` and bash's `browser-profile`) |
 | update, version | done | update: latest GitHub Release (release.yml), this system's binary checked against SHA256SUMS, downloads only from GitHub hosts (redirects too), written next to the program and renamed over it (Windows: the running .exe becomes .old, removed at the next run); --check; daily notice hook (not for dev builds, ISARDVDI_UPDATE_CHECK=0). Differs from bash on purpose: releases, not commits (bash: git pull / install.sh at main) | 
 
 ## Invariants carried over from the bash tests (each needs a Go test)
@@ -53,6 +53,17 @@ the child and the program survives to clean up (`TestCtrlCDoesNotKillUs`), viewe
 (no predictable shared-tmp name, symlink refused, 600, atomic). Not ported on purpose: the
 `/dev/tcp` probe injection check (Go dials a validated IP, no shell); "no plain `timeout N`"
 (no shell `timeout` in Go).
+apikey/forget (`apikey*_test.go`, `forget_test.go`, `browsertoken`): a new or pulled key is checked
+(JWT shape, `type`/`session_id`, numeric `exp`, same account) before it is stored; another
+account's browser session is never sent; two logged-in accounts without a user id are refused;
+cookie databases read from a private copy, deleted at once; the key never printed (`print` refuses
+a terminal) and never on a command line (QR built in-process, PNG on the helper's stdin); peer ssh
+runs fixed words only, `-T -o ForwardAgent=no -o ForwardX11=no --`, destination validated; the
+renewal hook is throttled to once an hour and never stops the command; a failed server revoke
+still deletes the local key; the Qt helper's ownership is checked (`check_helper`).
+Not ported, with reason: the keyring self-tests of `test_apikey.sh` (covered by `secrets`);
+"window helper installed/refuses empty input" (bash's Python helper, reused unchanged);
+"inherited `_ISARDVDI_LOGIN_TOKEN`" (no such variable here: `auth.Auth.ForceLoginToken`).
 
 Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
 
@@ -91,7 +102,8 @@ real portal:
 ## Known limits on Windows
 
 - Chrome/Edge cookies are encrypted with app-bound encryption: `apikey create --from-browser`
-  cannot read them. Firefox and the paste-the-cookie fallback are the supported paths.
+  cannot read them. Firefox (also the Microsoft Store one) and the paste-the-cookie fallback are
+  the supported paths; the command says so when it falls back.
 - The VPN (WireGuard for Windows' tunnel service) needs administrator rights: run from an elevated
   terminal, `vpn up/down` calls wireguard.exe directly; otherwise it starts that one wireguard.exe
   call through the UAC prompt (ShellExecute "runas", no window) and then waits up to 30 s for the
@@ -112,6 +124,10 @@ real portal:
   `down`/`reload` leave it alone and `up` won't replace it, as with another tool's tunnel on Linux.
 - No WSL MTU default on native Windows (no WSL NAT); `ISARDVDI_VPN_MTU` still applies. The Linux build
   running inside WSL keeps the 1280 default, as bash.
+- `apikey qr --window`: no window helper (bash's is Python/Qt). A terminal too small for the code
+  says how big it must be.
+- `apikey pull` runs the other computer's isardvdi through a POSIX shell command (as bash): the
+  other computer must be the Linux one. This one may be Windows (built-in OpenSSH `ssh.exe`).
 - An unsigned `.exe` triggers SmartScreen until it is code-signed.
 - `console --rdp` uses mstsc. mstsc ignores a plain `password:s:`, so the guest password goes into
   the private `.rdp` as a DPAPI blob for this user (`password 51:b:`); where policy forbids saved
@@ -133,7 +149,8 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth commands config dpapi jsonx match sanitize secrets sshkey validate wgconf; do
+    # browsertoken's D-Bus lookup (Linux): dbus-run-session -- env ISARDVDI_TEST_DBUS=1 go test ./internal/browsertoken
+    for p in api auth browsertoken commands config dpapi jsonx match sanitize secrets sshkey validate wgconf; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
