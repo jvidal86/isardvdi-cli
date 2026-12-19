@@ -1,0 +1,21 @@
+name: bash
+on:
+  push:
+    branches: ['**']
+    paths: ['bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
+  pull_request:
+    paths: ['bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools the tests use
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq shellcheck qrencode
+      - name: shellcheck
+        run: shellcheck -S warning bin/isardvdi install.sh tests/*.sh
+      - name: Tests (throwaway config, fake server, no network)
+        run: bash tests/run.sh

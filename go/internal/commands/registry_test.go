@@ -37,7 +37,7 @@ func TestBashCommandsMatchTheBashDispatcher(t *testing.T) {
 	if err != nil {
 		t.Skip("bash version not found:", err)
 	}
-	s := string(src)
+	s := strings.ReplaceAll(string(src), "\r\n", "\n") // a Windows checkout has CRLF
 	i := strings.LastIndex(s, "\ncase \"$cmd\" in\n")
 	if i < 0 {
 		t.Fatal("dispatcher not found in bin/isardvdi")
