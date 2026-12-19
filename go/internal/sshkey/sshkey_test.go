@@ -58,6 +58,26 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// Security keys: the key (or point) is followed by the application, "ssh:".
+func TestSecurityKeys(t *testing.T) {
+	ed := wire([]byte("sk-ssh-ed25519@openssh.com"), make([]byte, 32), []byte("ssh:"))
+	if k, err := Parse("sk-ssh-ed25519@openssh.com " + ed + " yubi"); err != nil || k.String() != "256 "+k.Fingerprint()+" yubi (ED25519-SK)" {
+		t.Errorf("sk-ed25519: %v %v", k, err)
+	}
+	// The P-256 base point: a valid point.
+	g := mustDecode("BGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU=")
+	ec := wire([]byte("sk-ecdsa-sha2-nistp256@openssh.com"), []byte("nistp256"), g, []byte("ssh:"))
+	if k, err := Parse("sk-ecdsa-sha2-nistp256@openssh.com " + ec); err != nil || k.String() != "256 "+k.Fingerprint()+" no comment (ECDSA-SK)" {
+		t.Errorf("sk-ecdsa: %v %v", k, err)
+	}
+	if _, err := Parse("sk-ecdsa-sha2-nistp256@openssh.com " + wire([]byte("sk-ecdsa-sha2-nistp256@openssh.com"), []byte("nistp256"), g)); err == nil {
+		t.Error("sk-ecdsa without its application accepted")
+	}
+	if _, err := Parse("sk-ssh-ed25519@openssh.com " + wire([]byte("sk-ssh-ed25519@openssh.com"), make([]byte, 32))); err == nil {
+		t.Error("sk-ed25519 without its application accepted")
+	}
+}
+
 func mustDecode(s string) []byte {
 	b, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {

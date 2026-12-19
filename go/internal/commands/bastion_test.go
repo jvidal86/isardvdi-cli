@@ -92,7 +92,7 @@ func TestBastionHostConfirmed(t *testing.T) {
 	if b, _ := os.ReadFile(f); string(b) != "bastion.example.cat:443\n" || !strings.Contains(errb.String(), "first use") {
 		t.Errorf("first use remembered: %q %q", b, errb)
 	}
-	if st, _ := os.Stat(f); st.Mode().Perm()&0o077 != 0 {
+	if st, _ := os.Stat(f); st.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/' { // Windows: ACLs
 		t.Errorf("mode %v", st.Mode())
 	}
 	if err := e.bastionHostConfirmed("bastion.example.cat:443"); err != nil {
@@ -201,6 +201,16 @@ func TestBastionOnOff(t *testing.T) {
 	}
 	if w := f.writes(); !strings.HasPrefix(w, `PUT /api/v4/item/deployment/`+clsD1+`/bastion {"ssh":{"enabled":false,"port":22}`) {
 		t.Errorf("deployment off --port 22: %q", w)
+	}
+
+	// The names are only for the message: a list that fails after the PUT changes nothing.
+	f = bastionAPI()
+	f.set("GET /api/v4/item/deployment/"+clsD2+"/bastion", `{"ssh":{"enabled":true,"port":22}}`)
+	f.set("GET /api/v4/items/deployments", `HTTP 503 down`)
+	e, out, _ = classEnv(t, f, nil)
+	if err := Bastion(e, []string{"off", clsD1, clsD2}); err != nil || f.count("PUT ") != 2 ||
+		!strings.Contains(out.String(), "now off for every desktop of \"\".") {
+		t.Errorf("deployment list failing after the PUT: %v, %d PUTs, %q", err, f.count("PUT "), out)
 	}
 
 	f = bastionAPI()

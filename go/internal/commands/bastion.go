@@ -300,14 +300,17 @@ func (e *Env) bastionSet(action string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if b.desktop != "" && len(b.pos) != 0 {
+		return errors.New("Give either --desktop or deployments, not both.")
+	}
+	if b.desktop == "" && len(b.pos) == 0 {
+		return errors.New("Usage: isardvdi bastion on|off <deployment>... [--port N] | --desktop <desktop> [--port N]")
+	}
 	c, err := e.API()
 	if err != nil {
 		return err
 	}
 	if b.desktop != "" {
-		if len(b.pos) != 0 {
-			return errors.New("Give either --desktop or deployments, not both.")
-		}
 		t, err := e.resolveTarget([]string{b.desktop})
 		if err != nil {
 			return err
@@ -356,10 +359,7 @@ func (e *Env) bastionSet(action string, args []string) error {
 		}
 		return nil
 	}
-	if len(b.pos) == 0 {
-		return errors.New("Usage: isardvdi bastion on|off <deployment>... [--port N] | --desktop <desktop> [--port N]")
-	}
-	var names []any
+	var names []any // only for the messages: a failure to list them changes nothing
 	for _, q := range b.pos {
 		dep, err := e.findDeployment(q)
 		if err != nil {
@@ -393,8 +393,8 @@ func (e *Env) bastionSet(action string, args []string) error {
 			return err
 		}
 		if names == nil {
-			if names, err = e.deploymentList(); err != nil {
-				return err
+			if names, _ = e.deploymentList(); names == nil {
+				names = []any{}
 			}
 		}
 		name := ""
