@@ -156,3 +156,21 @@ func TestSystemKeyringRoundTrip(t *testing.T) {
 		t.Errorf("deleting a missing item must not fail: %v", err)
 	}
 }
+
+// ISARDVDI_KEYRING=0 (FilesOnly): new secrets go to files, but one already in the keyring is still
+// read and cleared there, as in bash.
+func TestFilesOnlyStillReadsAndClearsTheKeyring(t *testing.T) {
+	kr := &fakeKeyring{m: map[string]string{}}
+	dir := t.TempDir()
+	(&Store{Dir: dir, Keyring: kr}).Save("apikey", "K1")
+	s := &Store{Dir: dir, Keyring: kr, FilesOnly: true}
+	if v, err := s.Load("apikey"); err != nil || v != "K1" {
+		t.Fatalf("read: %q %v", v, err)
+	}
+	if err := s.Save("apikey", "K2"); err != nil || s.Where("apikey") != filepath.Join(dir, "apikey") || len(kr.m) != 0 {
+		t.Fatalf("save: %v %s %v", err, s.Where("apikey"), kr.m)
+	}
+	if v, _ := s.Load("apikey"); v != "K2" {
+		t.Fatal(v)
+	}
+}

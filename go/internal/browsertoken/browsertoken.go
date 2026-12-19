@@ -63,6 +63,7 @@ type Options struct {
 	ConfigHome   string // Linux: $XDG_CONFIG_HOME ("": Home/.config)
 	AppData      string // Windows: %APPDATA%
 	LocalAppData string // Windows: %LOCALAPPDATA% (Firefox from the Microsoft Store)
+	WSLAppData   string // Linux under WSL: the Windows user's %APPDATA%, as a Linux path (/mnt/c/...)
 	TempDir      string // where the private copies go ("": the system's temp folder)
 	Now          func() time.Time
 	// Passwords returns the candidate passwords of the Chromium cookie key (KWallet, Secret
@@ -240,6 +241,9 @@ func (o *Options) firefoxDBs() []string {
 		}
 		if c := o.configHome(); c != "" {
 			dirs = append(dirs, filepath.Join(c, "mozilla", "firefox")) // newer Firefox: XDG folder
+		}
+		if o.WSLAppData != "" { // under WSL, Windows' Firefox (as bash's windows_firefox_dirs)
+			dirs = append(dirs, filepath.Join(o.WSLAppData, "Mozilla", "Firefox", "Profiles"))
 		}
 	}
 	var dbs []string

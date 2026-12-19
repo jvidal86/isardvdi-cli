@@ -5,6 +5,8 @@ package commands
 // renewal hook use it here; the web command can reuse browserPortalToken and checkPortalToken.
 
 import (
+	"os/exec"
+	"bytes"
 	"bufio"
 	"context"
 	"errors"
@@ -46,6 +48,9 @@ func defaultFindBrowserToken(e *Env, uid string, limit time.Duration, allowExpir
 	o := browsertoken.Options{URL: c.URL, UserID: uid, AllowExpired: allowExpired, GOOS: e.goos(),
 		Home: home, ConfigHome: e.Getenv("XDG_CONFIG_HOME"), AppData: e.Getenv("APPDATA"),
 		LocalAppData: e.Getenv("LOCALAPPDATA"), TempDir: e.Getenv("XDG_RUNTIME_DIR"), Now: e.Now}
+	if inWSL(e) {
+		o.WSLAppData = wslAppData(e)
+	}
 	if e.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
 		o.Passwords = browsertoken.SystemPasswords
 	}
@@ -229,4 +234,34 @@ func tokenFromBrowser(e *Env, url, uid string) (string, error) {
 	}
 	e.Notef("Token for: %s", portalUser(tkn))
 	return tkn, nil
+}
+
+// wslAppData is, under WSL, the Windows user's %APPDATA% as a Linux path ("" if unknown), as
+// bash's browser_token.py finds it: cmd.exe echoes it (from /mnt/c: cmd.exe refuses a Linux
+// working folder), wslpath translates it.
+func wslAppData(e *Env) string {
+	var out bytes.Buffer
+	c := exec.Command("cmd.exe", "/d", "/c", "echo %APPDATA%")
+	if fi, err := os.Stat("/mnt/c"); err == nil && fi.IsDir() {
+		c.Dir = "/mnt/c"
+	}
+	c.Stdout = &out
+	if e.run(c) != nil {
+		return ""
+	}
+	win := strings.TrimSpace(out.String())
+	if win == "" || strings.Contains(win, "%") {
+		return ""
+	}
+	out.Reset()
+	c = exec.Command("wslpath", "-u", win)
+	c.Stdout = &out
+	if e.run(c) != nil {
+		return ""
+	}
+	p := strings.TrimSpace(out.String())
+	if !strings.HasPrefix(p, "/") {
+		return ""
+	}
+	return p
 }

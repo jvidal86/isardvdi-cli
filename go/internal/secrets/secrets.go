@@ -36,14 +36,19 @@ type Keyring interface {
 type Store struct {
 	Dir     string
 	Keyring Keyring
-	Warn    func(string) // notes for the user; may be nil
+	// FilesOnly: new secrets go to files (ISARDVDI_KEYRING=0), but one already in the keyring is
+	// still read and cleared there, as in bash.
+	FilesOnly bool
+	Warn      func(string) // notes for the user; may be nil
 }
 
-// New returns a store in dir using the system keyring, unless ISARDVDI_KEYRING=0 or none runs.
+// New returns a store in dir using the system keyring when one runs (bash's keyring_running);
+// with ISARDVDI_KEYRING=0 new secrets go to files.
 func New(dir string) *Store {
 	s := &Store{Dir: dir}
-	if os.Getenv("ISARDVDI_KEYRING") != "0" && systemKeyringRunning() {
+	if systemKeyringRunning() {
 		s.Keyring = systemKeyring{}
+		s.FilesOnly = os.Getenv("ISARDVDI_KEYRING") == "0"
 	}
 	return s
 }
@@ -109,7 +114,7 @@ func (s *Store) Load(name string) (string, error) {
 // Save stores a secret: in the keyring if possible (read back before anything is deleted: a
 // secret must never be lost to a half-working keyring), else in a private file.
 func (s *Store) Save(name, value string) error {
-	if s.Keyring != nil {
+	if s.Keyring != nil && !s.FilesOnly {
 		err := withTimeout(func() error { return s.Keyring.Set(Service, name, value) })
 		if err == nil {
 			var back string

@@ -278,3 +278,21 @@ func TestCancelled(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestWSLFindsWindowsFirefox(t *testing.T) {
+	home := t.TempDir()
+	appdata := filepath.Join(home, "mnt", "c", "Users", "me", "AppData", "Roaming")
+	me := login("me", time.Hour)
+	db := mkdb(t, filepath.Join(appdata, "Mozilla", "Firefox", "Profiles", "x.default", "cookies.sqlite"),
+		"CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT)")
+	db.Exec("INSERT INTO moz_cookies VALUES ('portal.example.cat','isardvdi_session',?)", me)
+	db.Close()
+	o := opts(home)
+	if _, err := Find(context.Background(), o); err == nil {
+		t.Fatal("found without WSLAppData")
+	}
+	o.WSLAppData = appdata
+	if got, err := Find(context.Background(), o); err != nil || got != me {
+		t.Fatalf("%v", err)
+	}
+}

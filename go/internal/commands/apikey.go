@@ -371,7 +371,7 @@ func isVPNStatus(name string, args []string) bool {
 // wasn't there then) into the system keyring, when there is one now.
 func migrateSecrets(e *Env) {
 	s := e.Store()
-	if s.Keyring == nil {
+	if s.Keyring == nil || s.FilesOnly {
 		return
 	}
 	for _, name := range []string{auth.APIKeyName, auth.TokenName} {

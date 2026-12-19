@@ -77,7 +77,9 @@ func NewEnv() (*Env, error) {
 		return os.Getenv(k)
 	}
 	return &Env{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Dir: dir, Getenv: getenv, Now: time.Now,
-		Terminal: func() bool { return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) },
+		// As bash's [[ -t 0 ]]: questions go to the terminal itself (internal/tty), so stderr
+		// sent to a log doesn't matter.
+		Terminal: func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
 	}, nil
 }
 

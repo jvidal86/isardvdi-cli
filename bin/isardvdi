@@ -1106,8 +1106,10 @@ vpn_routes_confirmed() {
     local routes known answer
     # Every AllowedIPs line of every [Peer] counts: split into one network per line first.
     routes=$(printf '%s\n' "$1" | sed -n 's/#.*//; s/^[[:space:]]*AllowedIPs[[:space:]]*=//p' \
-        | tr ',' '\n' | tr -d ' \t\r' | grep . | sort -u | paste -sd, -)
-    known=$(cat "$VPN_ROUTES_FILE" 2>/dev/null || true)
+        | tr ',' '\n' | tr -d ' \t\r' | grep . | LC_ALL=C sort -u | paste -sd, -)
+    # Byte order (as the Go build writes it), and the saved list re-sorted: an older file in the
+    # locale's order is the same list.
+    known=$(tr ',' '\n' 2>/dev/null < "$VPN_ROUTES_FILE" | grep . | LC_ALL=C sort -u | paste -sd, - || true)
     [[ "$routes" == "$known" ]] && return 0
     # Silent only for the usual IsardVDI case: one single 10.x.0.0/16 network.
     if [[ -z "$known" && "$routes" =~ ^10\.[0-9]{1,3}\.0\.0/16$ ]]; then

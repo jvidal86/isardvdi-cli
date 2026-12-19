@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"os"
+	"os/exec"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -11,6 +12,11 @@ import (
 // command hangs.
 func systemKeyringRunning() bool {
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		return false
+	}
+	// As bash, which talks to the keyring through secret-tool: without it the bash version can't
+	// read the keyring, so a secret moved there would be lost to it (both share the folder).
+	if _, err := exec.LookPath("secret-tool"); err != nil {
 		return false
 	}
 	conn, err := dbus.ConnectSessionBus()
