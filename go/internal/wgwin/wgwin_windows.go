@@ -59,8 +59,13 @@ func QueryService(name string) (Service, error) {
 		return Service{}, err
 	}
 	s := Service{Installed: true,
-		Running: st.CurrentState == windows.SERVICE_RUNNING || st.CurrentState == windows.SERVICE_START_PENDING,
-		Stopped: st.CurrentState == windows.SERVICE_STOPPED}
+		Running:  st.CurrentState == windows.SERVICE_RUNNING,
+		Starting: st.CurrentState == windows.SERVICE_START_PENDING,
+		Stopped:  st.CurrentState == windows.SERVICE_STOPPED,
+		ExitCode: st.Win32ExitCode}
+	if st.Win32ExitCode == uint32(windows.ERROR_SERVICE_SPECIFIC_ERROR) {
+		s.ExitCode = st.ServiceSpecificExitCode
+	}
 	var need uint32
 	_ = windows.QueryServiceConfig(h, nil, 0, &need)
 	if need > 0 {

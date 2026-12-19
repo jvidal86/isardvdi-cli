@@ -235,8 +235,9 @@ func replaceSelf(self string, bin []byte, goos string) error {
 		return err
 	}
 	if goos == "windows" {
-		old := self + ".old"
-		os.Remove(old)
+		// A unique name: an older .old may still be running (a long tunnel) and can't be replaced.
+		old := fmt.Sprintf("%s.old-%d", self, time.Now().UnixNano())
+		removeOldSelves(self)
 		if err := os.Rename(self, old); err != nil {
 			return fmt.Errorf("Can't move the running program aside: %v", err)
 		}
@@ -257,7 +258,7 @@ func replaceSelf(self string, bin []byte, goos string) error {
 // a Windows update left behind.
 func updateNotice(e *Env, name string, args []string) {
 	if self, err := selfPath(); err == nil {
-		os.Remove(self + ".old")
+		removeOldSelves(self)
 	}
 	if BuildVersion == "dev" || e.Getenv("ISARDVDI_UPDATE_CHECK") == "0" || !stderrTerminal() {
 		return
@@ -320,4 +321,13 @@ func tagParts(t string) ([4]int, bool) {
 		p[i] = n
 	}
 	return p, true
+}
+
+// removeOldSelves deletes the programs Windows updates (and install.ps1) moved aside; one still
+// running can't be deleted and is left for next time.
+func removeOldSelves(self string) {
+	m, _ := filepath.Glob(self + ".old*")
+	for _, f := range m {
+		os.Remove(f)
+	}
 }

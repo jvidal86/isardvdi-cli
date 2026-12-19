@@ -140,13 +140,15 @@ func TestUpdateOnWindowsMovesTheRunningProgramAside(t *testing.T) {
 	if err := Update(e, nil); err != nil {
 		t.Fatal(err)
 	}
-	if content(t, self) != "NEW" || content(t, self+".old") != "OLD" {
-		t.Errorf("new %q old %q", content(t, self), content(t, self+".old"))
+	olds, _ := filepath.Glob(self + ".old-*")
+	if content(t, self) != "NEW" || len(olds) != 1 || content(t, olds[0]) != "OLD" {
+		t.Errorf("new %q old %q", content(t, self), olds)
 	}
+	os.WriteFile(self+".old", []byte("install.ps1's"), 0o600)
 	stderrTerminal = func() bool { return false }
 	updateNotice(e, "list", nil)
-	if _, err := os.Stat(self + ".old"); !os.IsNotExist(err) {
-		t.Errorf("the .old program must be removed at the next run: %v", err)
+	if m, _ := filepath.Glob(self + ".old*"); len(m) != 0 {
+		t.Errorf("the .old programs must be removed at the next run: %v", m)
 	}
 }
 

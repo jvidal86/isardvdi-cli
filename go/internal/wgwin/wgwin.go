@@ -18,7 +18,9 @@ var ErrCancelled = errors.New("the administrator prompt was dismissed")
 // Service is a Windows service's state.
 type Service struct {
 	Installed bool   // false too while it is being deleted (it won't start again)
-	Running   bool   // running or starting
+	Running   bool   // running: started (WireGuard's service says so once the tunnel is set up)
+	Starting  bool   // start pending: still reading the config and creating the adapter
+	ExitCode  uint32 // when stopped: why (the service's own code if it gave one, else Windows')
 	Stopped   bool   // fully stopped (not stopping): a new one of that name can be installed
 	Command   string // its command line (the tunnel service's names its config file); "" if unknown
 }

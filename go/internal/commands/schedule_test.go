@@ -1070,3 +1070,17 @@ func TestSchedDispatch(t *testing.T) {
 	}
 	_ = io.Discard
 }
+
+func TestSchedWindowsTaskUsesTheSID(t *testing.T) {
+	s := schedEnv(t, "windows", map[string]string{"USERDOMAIN": "AzureAD", "USERNAME": "Jo Pi"})
+	selfPath = func() (string, error) { return `C:\Users\jo\isardvdi.exe`, nil }
+	old := userSID
+	userSID = func() string { return "S-1-12-1-111-222-333-444" }
+	defer func() { userSID = old }()
+	if err := s.run("add", "t-sid", "--at", "tue 15:00", "--deployment", "x"); err != nil {
+		t.Fatalf("%v\n%s", err, s.errb)
+	}
+	if d := parseTask(t, s.w.tasks[`\IsardVDI\isardvdi-schedule-t-sid`]); d.UserID != "S-1-12-1-111-222-333-444" {
+		t.Errorf("UserId %q", d.UserID)
+	}
+}

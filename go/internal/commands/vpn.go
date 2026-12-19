@@ -498,7 +498,7 @@ func (e *Env) vpnStateWindows() (vpnState, error) {
 		s.By = vpnByOther
 	}
 	s.Installed = svc.Installed && s.By == vpnByWireGuard
-	if svc.Running {
+	if svc.Running || svc.Starting {
 		s.Dev = vpnIface
 		return s, nil
 	}
@@ -661,7 +661,9 @@ func (e *Env) vpnAdmin(dir string) error {
 		args = []string{"/installtunnelservice", e.vpnFile()}
 	}
 	if vpnIsElevated() {
-		if err := e.vpnRunChild(exec.Command(exe, args...)); err != nil {
+		c := exec.Command(exe, args...)
+		c.Stdout, c.Stderr = e.Out, e.Err // wireguard.exe says why it refused here (else nowhere)
+		if err := e.vpnRunChild(c); err != nil {
 			return vpnFailed("wireguard.exe "+args[0], err)
 		}
 	} else {
@@ -686,11 +688,19 @@ func (e *Env) vpnAdmin(dir string) error {
 // vpnWaitService waits for the tunnel service to run (up), or to be fully stopped or gone
 // (down): uninstalling doesn't wait for it, and installing again over one still stopping fails.
 func (e *Env) vpnWaitService(up bool) error {
-	deadline := e.Now().Add(vpnWaitTimeout)
+	start := e.Now()
+	deadline := start.Add(vpnWaitTimeout)
 	for {
 		svc, err := vpnQueryService(vpnWinService)
 		if err == nil && ((up && svc.Running) || (!up && (!svc.Installed || svc.Stopped))) {
 			return nil
+		}
+		// Up, but the service stopped on its own (bad config, driver, address in use): it was
+		// started before wireguard.exe returned, so a stop now is a failure, not "not yet".
+		if up && err == nil && svc.Installed && svc.Stopped && e.Now().Sub(start) >= 2*time.Second {
+			return fmt.Errorf("The WireGuard tunnel service started and stopped (code %d). WireGuard shows why in its\n"+
+				"own log (the WireGuard app, Log tab). Remove it with 'isardvdi vpn down' (it would try again when Windows starts).",
+				svc.ExitCode)
 		}
 		if !e.Now().Before(deadline) {
 			what, then := "start", "Remove it with 'isardvdi vpn down' (it would try again when Windows starts)."

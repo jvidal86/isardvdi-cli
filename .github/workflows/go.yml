@@ -93,9 +93,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "version failed" }
           & "$dir\isardvdi.exe" help | Select-Object -First 5
           ./install.ps1 -SourceDir dist -InstallDir $dir
-          if (-not (Test-Path "$dir\isardvdi.exe.old")) { throw "the second install should move the old one aside" }
+          if (-not (Get-ChildItem "$dir\isardvdi.exe.old-*")) { throw "the second install should move the old one aside" }
           Copy-Item -Recurse dist bad
           Add-Content bad\isardvdi-windows-amd64.exe "tampered"
           $failed = $false
           try { ./install.ps1 -SourceDir bad -InstallDir (Join-Path $env:RUNNER_TEMP "bad") } catch { $failed = $true; Write-Host "refused: $_" }
           if (-not $failed) { throw "a tampered binary was installed" }
+      - name: Windows PowerShell 5.1, the way users run it (irm | iex)
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          # A PATH entry kept as a variable must stay one.
+          $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+          $before = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+          $key.SetValue("Path", ($before.TrimEnd(';') + ';%USERPROFILE%\ci-tools'), "ExpandString")
+          $env:ISARDVDI_INSTALL_SOURCE = (Resolve-Path dist).Path
+          $ErrorActionPreference = "Continue"   # the user's default (Actions sets Stop)
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          if ($ErrorActionPreference -ne "Continue") { throw "install.ps1 left ErrorActionPreference=$ErrorActionPreference in the session" }
+          $ErrorActionPreference = "Stop"
+          $after = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+          if ($after -notlike '*%USERPROFILE%\ci-tools*') { throw "the PATH lost its variable: $after" }
+          if ($key.GetValueKind("Path") -ne "ExpandString") { throw "the PATH is no longer REG_EXPAND_SZ" }
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\isardvdi\isardvdi.exe"
+          & $exe version
+          if ($LASTEXITCODE -ne 0) { throw "version failed" }

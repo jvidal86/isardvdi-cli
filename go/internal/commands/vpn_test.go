@@ -74,6 +74,7 @@ type vpnWorld struct {
 	adErr    error
 	never    bool // the tunnel service never reaches the state asked
 	pending  int  // after an uninstall, polls during which the service is still stopping
+	dies     bool // the tunnel service starts, then stops on its own (exit code 1)
 }
 
 func (w *vpnWorld) log(s string) { w.root = append(w.root, s) }
@@ -185,6 +186,9 @@ func (w *vpnWorld) svcAfter(op string) bool {
 			return false
 		}
 		w.svc = wgwin.Service{Installed: true, Running: true, Command: `"` + vpnTestWGExe + `" /tunnelservice C:\fake`}
+		if w.dies {
+			w.svc.Running, w.svc.Stopped, w.svc.ExitCode = false, true, 1
+		}
 	} else if w.pending > 0 {
 		w.svc.Running, w.svc.Stopped = false, false
 	} else {
@@ -1034,5 +1038,16 @@ func TestVPNRegistered(t *testing.T) {
 	}
 	if s, _ := Lookup("vpn"); s.NoHooks {
 		t.Error("vpn must keep the hooks (key renewal); they skip 'vpn status' themselves")
+	}
+}
+
+// The service is "start pending" while WireGuard reads the config; one that then stops on its own
+// is a failure, said at once, never "The VPN is up".
+func TestVPNWindowsUpServiceThatDies(t *testing.T) {
+	w := &vpnWorld{adapters: vpnWinLAN(), elevated: true, dies: true}
+	e, out, _ := vpnEnv(t, w, "windows", nil)
+	err := VPN(e, []string{"up"})
+	if err == nil || !strings.Contains(err.Error(), "started and stopped (code 1)") || strings.Contains(out.String(), "The VPN is up") {
+		t.Fatalf("%v / %s", err, out)
 	}
 }

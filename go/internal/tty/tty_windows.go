@@ -14,7 +14,7 @@ func open() (in, out *os.File, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	g, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+	g, err := os.OpenFile("CONOUT$", os.O_RDWR, 0) // read too: GetConsoleMode needs it
 	if err != nil {
 		f.Close()
 		return nil, nil, err

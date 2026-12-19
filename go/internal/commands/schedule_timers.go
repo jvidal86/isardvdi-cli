@@ -254,7 +254,11 @@ func (t taskTimers) sync(name string, s *jsonx.Object, quiet bool) error {
 	if err != nil {
 		return err
 	}
-	x := taskXML(name, s, exe, t.e.Getenv("USERDOMAIN"), t.e.Getenv("USERNAME"))
+	domain, user := t.e.Getenv("USERDOMAIN"), t.e.Getenv("USERNAME")
+	if sid := userSID(); sid != "" { // the SID: an AzureAD\Name may not map, a SID always does
+		domain, user = "", sid
+	}
+	x := taskXML(name, s, exe, domain, user)
 	f := filepath.Join(t.e.Dir, "task-"+name+".xml")
 	if err := os.MkdirAll(t.e.Dir, 0o700); err != nil {
 		return err
@@ -401,3 +405,6 @@ func utf16LE(s string) []byte {
 	}
 	return b
 }
+
+// userSID is this user's SID on Windows (a seam for the tests).
+var userSID = currentUserSID

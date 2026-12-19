@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -128,7 +130,7 @@ func WriteFile(path string, data []byte) error {
 		tmp.Close()
 	}
 	if err == nil {
-		err = os.Rename(name, path)
+		err = rename(name, path)
 	}
 	if err != nil {
 		os.Remove(name)
@@ -280,4 +282,15 @@ func ansiC(rs []rune, i int) (int, string, error) {
 		}
 	}
 	return 0, "", errors.New("unterminated quote")
+}
+
+// rename is os.Rename, retried for up to 2 s on Windows: there a rename fails while another
+// process (another isardvdi, the tray, an antivirus scan) has either file open, briefly.
+func rename(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ {
+		time.Sleep(100 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	return err
 }

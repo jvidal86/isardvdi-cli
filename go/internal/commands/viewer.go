@@ -289,6 +289,7 @@ func Console(e *Env, args []string) error {
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return err
 	}
+	sweepConsoleDirs(base, e.Now())
 	dir, err := os.MkdirTemp(base, "isardvdi-console-")
 	if err != nil {
 		return err
@@ -499,4 +500,15 @@ func init() {
     needs RDP enabled and its WireGuard interface. USB devices, drives, printers and
     smartcards are never shared with the desktop. The clipboard is shared only with your own
     desktops; --clipboard shares it with a student's too (they could then read what you copy).`})
+}
+
+// sweepConsoleDirs deletes console folders older than 10 minutes: a console whose terminal
+// window was closed is killed before it can delete its own (the viewer read the file at start).
+func sweepConsoleDirs(base string, now time.Time) {
+	m, _ := filepath.Glob(filepath.Join(base, "isardvdi-console-*"))
+	for _, d := range m {
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() && now.Sub(fi.ModTime()) > 10*time.Minute {
+			os.RemoveAll(d)
+		}
+	}
 }

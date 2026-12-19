@@ -5,12 +5,12 @@ package commands
 // renewal hook use it here; the web command can reuse browserPortalToken and checkPortalToken.
 
 import (
-	"os/exec"
-	"bytes"
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"time"
