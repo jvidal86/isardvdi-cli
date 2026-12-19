@@ -5,6 +5,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -156,3 +157,20 @@ type ExitError struct {
 }
 
 func (x *ExitError) Error() string { return x.Msg }
+
+// home is the user's home folder, from the environment (HOME; on Windows USERPROFILE), so tests
+// can point it at a temporary folder. Every path outside e.Dir (~/.ssh, systemd units, the
+// browser's profile...) must be built from home() or another e.Getenv value, never from
+// os.UserHomeDir, so no test ever touches the real ones.
+func (e *Env) home() (string, error) {
+	h := e.Getenv("HOME")
+	if e.goos() == "windows" {
+		if p := e.Getenv("USERPROFILE"); p != "" {
+			h = p
+		}
+	}
+	if h == "" {
+		return "", errors.New("No home folder: HOME (Windows: USERPROFILE) is not set.")
+	}
+	return h, nil
+}

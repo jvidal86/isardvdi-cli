@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -24,6 +26,43 @@ func TestRegisteredNamesAreBashCommands(t *testing.T) {
 		}
 		if s.Order != HelpOrder(s.Name) {
 			t.Errorf("%s: Order must be HelpOrder(%q)", s.Name, s.Name)
+		}
+	}
+}
+
+// BashCommands must list exactly the commands of ../bin/isardvdi's dispatcher (the parity
+// checklist), so a command added to bash shows up here as not ported.
+func TestBashCommandsMatchTheBashDispatcher(t *testing.T) {
+	src, err := os.ReadFile("../../../bin/isardvdi")
+	if err != nil {
+		t.Skip("bash version not found:", err)
+	}
+	s := string(src)
+	i := strings.LastIndex(s, "\ncase \"$cmd\" in\n")
+	if i < 0 {
+		t.Fatal("dispatcher not found in bin/isardvdi")
+	}
+	want := map[string]bool{}
+	re := regexp.MustCompile(`(?m)^    ([a-z][a-zA-Z|-]*)\)`)
+	for _, m := range re.FindAllStringSubmatch(s[i:], -1) {
+		for _, n := range strings.Split(m[1], "|") {
+			want[n] = true
+		}
+	}
+	got := map[string]bool{"version": true, "--version": true, "-V": true, "help": true, "-h": true, "--help": true} // handled by main
+	for _, c := range BashCommands {
+		for _, n := range c {
+			got[n] = true
+		}
+	}
+	for n := range want {
+		if !got[n] {
+			t.Errorf("bash has %q, BashCommands doesn't", n)
+		}
+	}
+	for n := range got {
+		if !want[n] {
+			t.Errorf("BashCommands has %q, bash doesn't", n)
 		}
 	}
 }
