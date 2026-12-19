@@ -24,6 +24,7 @@ const exitTemporary = 75 // EX_TEMPFAIL: worth retrying (no answer, or a server 
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
+	commands.BuildVersion, commands.BuildCommit = version, commit
 	if len(args) == 0 {
 		args = []string{"help"}
 	}

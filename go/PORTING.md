@@ -24,7 +24,7 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | deployments, deployment, students, bastion | todo | |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
 | media, template, forget | todo | |
-| update, version | version done | update: replace the binary from GitHub Releases |
+| update, version | done | update: latest GitHub Release (release.yml), this system's binary checked against SHA256SUMS, downloads only from GitHub hosts (redirects too), written next to the program and renamed over it (Windows: the running .exe becomes .old, removed at the next run); --check; daily notice hook (not for dev builds, ISARDVDI_UPDATE_CHECK=0). Differs from bash on purpose: releases, not commits (bash: git pull / install.sh at main) | 
 
 ## Invariants carried over from the bash tests (each needs a Go test)
 
