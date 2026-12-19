@@ -2,9 +2,10 @@ name: go
 on:
   push:
     branches: ['**']
-    paths: ['go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
+    paths: ['.gitattributes', 'go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
   pull_request:
-    paths: ['go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
+    paths: ['.gitattributes', 'go/**', 'bin/isardvdi', 'install.ps1', '.github/workflows/go.yml']
+  workflow_dispatch: # the Run workflow button
   workflow_call: # release.yml: test and build a tag before publishing it
 permissions:
   contents: read

@@ -2,9 +2,10 @@ name: bash
 on:
   push:
     branches: ['**']
-    paths: ['bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
+    paths: ['.gitattributes', 'bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
   pull_request:
-    paths: ['bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
+    paths: ['.gitattributes', 'bin/**', 'lib/**', 'tests/**', 'install.sh', '.github/workflows/bash.yml']
+  workflow_dispatch: # the Run workflow button
   workflow_call:
 permissions:
   contents: read
