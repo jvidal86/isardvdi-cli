@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +124,7 @@ func TestUpdateReplacesTheProgram(t *testing.T) {
 	if content(t, self) != "NEW" || !strings.Contains(out.String(), "Updated to v1.3.0") {
 		t.Errorf("%q %q", content(t, self), out)
 	}
-	if st, _ := os.Stat(self); st.Mode().Perm() != 0o755 {
+	if st, _ := os.Stat(self); runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 { // Windows has no mode bits
 		t.Errorf("mode %v", st.Mode())
 	}
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(self), ".isardvdi-update-*"))
