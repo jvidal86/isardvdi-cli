@@ -44,16 +44,22 @@ func TestRealTaskScheduler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the task wasn't created: %v\n%s", err, x)
 	}
-	for _, want := range []string{"<Enabled>true</Enabled>", "<StartWhenAvailable>false</StartWhenAvailable>",
-		"InteractiveToken", "schedule run " + name + " --from-timer", "T14:58:00"} {
+	// Task Scheduler's export leaves out settings at their default (Enabled true,
+	// StartWhenAvailable false): check those are not set otherwise.
+	for _, want := range []string{"InteractiveToken", "schedule run " + name + " --from-timer", "T14:58:00", "<DaysOfWeek>"} {
 		if !strings.Contains(x, want) {
 			t.Errorf("task XML lacks %q:\n%s", want, x)
+		}
+	}
+	for _, bad := range []string{"<StartWhenAvailable>true", "<Enabled>false"} {
+		if strings.Contains(x, bad) {
+			t.Errorf("task XML has %q:\n%s", bad, x)
 		}
 	}
 	if err := s.run("disable", name); err != nil {
 		t.Fatalf("disable: %v\n%s", err, s.errb)
 	}
-	if x, _ := queryTask(name); !strings.Contains(x, "<Enabled>false</Enabled>") {
+	if x, _ := queryTask(name); !strings.Contains(x, "<Enabled>false</Enabled>") { // the task's own setting
 		t.Errorf("not disabled:\n%s", x)
 	}
 	if err := s.run("enable", name); err != nil {
