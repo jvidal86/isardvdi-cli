@@ -425,7 +425,12 @@ func apikeyAutoRenew(e *Env, name string, args []string) {
 		return // another account's session is never even sent to the server
 	}
 	key, err := newAPIKey(e, tokenCreds(tkn), keyDays, true)
-	if err != nil || storeAPIKey(e, key) != nil {
+	if err != nil {
+		return
+	}
+	if err := storeAPIKey(e, key); err != nil {
+		// The portal has already replaced the old key: say so, or every command fails unexplained.
+		e.Notef("Renewed the API key, but could not save it (%v): the old one no longer works.\nRun: isardvdi apikey create --from-browser", err)
 		return
 	}
 	nexp, nok := auth.Exp(key)

@@ -690,14 +690,16 @@ func (e *Env) vpnAdmin(dir string) error {
 func (e *Env) vpnWaitService(up bool) error {
 	start := e.Now()
 	deadline := start.Add(vpnWaitTimeout)
+	seen := false // this start seen (starting or running)
 	for {
 		svc, err := vpnQueryService(vpnWinService)
+		seen = seen || (err == nil && (svc.Starting || svc.Running))
 		if err == nil && ((up && svc.Running) || (!up && (!svc.Installed || svc.Stopped))) {
 			return nil
 		}
 		// Up, but the service stopped on its own (bad config, driver, address in use): it was
 		// started before wireguard.exe returned, so a stop now is a failure, not "not yet".
-		if up && err == nil && svc.Installed && svc.Stopped && e.Now().Sub(start) >= 2*time.Second {
+		if up && err == nil && svc.Installed && svc.Stopped && (seen || e.Now().Sub(start) >= 10*time.Second) {
 			return fmt.Errorf("The WireGuard tunnel service started and stopped (code %d). WireGuard shows why in its\n"+
 				"own log (the WireGuard app, Log tab). Remove it with 'isardvdi vpn down' (it would try again when Windows starts).",
 				svc.ExitCode)

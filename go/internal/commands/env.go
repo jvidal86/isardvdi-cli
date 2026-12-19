@@ -94,7 +94,10 @@ func (e *Env) Config() (*config.Config, error) {
 	if err := e.checkWindowsDir(); err != nil {
 		return nil, err
 	}
-	for _, p := range []string{e.Dir, config.File(e.Dir)} {
+	// As bash's secure_conf: the folder, the settings and every secret in it (a missing one is fine).
+	for _, p := range []string{e.Dir, config.File(e.Dir), filepath.Join(e.Dir, auth.TokenName),
+		filepath.Join(e.Dir, auth.APIKeyName), filepath.Join(e.Dir, "isard-vpn.conf"),
+		ProfileDir(e.Dir), filepath.Join(e.Dir, bashProfileDir), filepath.Join(e.Dir, webSessionName)} {
 		note, err := fsperm.Private(p)
 		if err != nil {
 			return nil, err

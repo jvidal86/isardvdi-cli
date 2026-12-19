@@ -43,6 +43,26 @@ jobs:
           ISARDVDI_TEST_WINDOWS: '1'
           ISARDVDI_TEST_CLIPBOARD: '1'
         run: go test -count=1 -v -run 'TestReal' ./internal/commands ./internal/clipboard
+      - name: The real program against the fake portal (start-up code the unit tests skip)
+        shell: bash
+        run: |
+          set -eu
+          x=; [ "$RUNNER_OS" = Windows ] && x=.exe
+          go build -o smoke/isardvdi$x ./cmd/isardvdi && go build -o smoke/fakeportal$x ./cmd/fakeportal
+          smoke/fakeportal$x -ca smoke/ca.pem -urlfile smoke/url.txt > smoke/fp.log 2>&1 &
+          for i in $(seq 50); do [ -s smoke/url.txt ] && break; sleep 0.2; done
+          jwt=$(python3 -c "import base64,json,time; b=lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b'=').decode(); print(b({'alg':'HS256'})+'.'+b({'exp':int(time.time())+3600,'data':{'user_id':'u1','role_id':'advanced','provider':'saml'}})+'.sig')")
+          if [ "$RUNNER_OS" = Windows ]; then cfg="$LOCALAPPDATA\\isardvdi-smoke"; else cfg="$PWD/smoke/cfg"; fi
+          mkdir -p "$cfg" && printf 'URL=%s\nUSERNAME=teacher\n' "$(cat smoke/url.txt)" > "$cfg/config" && chmod 600 "$cfg/config" && chmod 700 "$cfg"
+          export ISARDVDI_CA_FILE="$PWD/smoke/ca.pem" ISARDVDI_UPDATE_CHECK=0 ISARDVDI_KEYRING=0 PORTAL_JWT="$jwt"
+          ISARDVDI_CONFIG_DIR="$cfg" smoke/isardvdi$x list < /dev/null | tee smoke/list.txt
+          grep -q 'Linux Lab' smoke/list.txt
+          if [ "$RUNNER_OS" = Windows ]; then
+            # A settings folder outside the user's folders (the runner's temp is on D:) is refused.
+            if ISARDVDI_CONFIG_DIR="$RUNNER_TEMP\\isardvdi-outside" smoke/isardvdi$x list < /dev/null 2> smoke/err.txt; then
+              echo "a config folder outside the profile was accepted"; exit 1; fi
+            grep -q 'outside your user folder' smoke/err.txt
+          fi
   build:
     needs: test
     runs-on: ubuntu-latest

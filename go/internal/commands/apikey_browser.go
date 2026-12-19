@@ -241,7 +241,9 @@ func tokenFromBrowser(e *Env, url, uid string) (string, error) {
 // working folder), wslpath translates it.
 func wslAppData(e *Env) string {
 	var out bytes.Buffer
-	c := exec.Command("cmd.exe", "/d", "/c", "echo %APPDATA%")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", "echo %APPDATA%")
 	if fi, err := os.Stat("/mnt/c"); err == nil && fi.IsDir() {
 		c.Dir = "/mnt/c"
 	}
@@ -254,7 +256,9 @@ func wslAppData(e *Env) string {
 		return ""
 	}
 	out.Reset()
-	c = exec.Command("wslpath", "-u", win)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	c = exec.CommandContext(ctx2, "wslpath", "-u", win)
 	c.Stdout = &out
 	if e.run(c) != nil {
 		return ""
