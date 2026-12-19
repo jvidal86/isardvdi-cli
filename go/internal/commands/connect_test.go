@@ -485,10 +485,17 @@ func TestSSHOverTheVPN(t *testing.T) {
 
 func TestSSHUserCannotBecomeAnOption(t *testing.T) {
 	p := newCNPortal()
-	for _, u := range []string{"-oProxyCommand=x", "a b", "a@b", "x\x1b[2J"} {
+	for _, u := range []string{"-oProxyCommand=x", "a b", "-", "x\x1b[2J", "a\tb", "x\u009b"} {
 		e, run := cnEnv(t, p, "linux", nil)
 		if err := SSH(e, []string{"athena", "-l", u}); err == nil || len(run.cmds) != 0 {
 			t.Errorf("%q accepted", u)
+		}
+	}
+	// What bash accepted and ssh reads as a user: a domain account.
+	for _, u := range []string{"jo@corp.example", `CORP\jo`, "isard"} {
+		e, run := cnEnv(t, p, "linux", nil)
+		if err := SSH(e, []string{"athena", "-l", u}); err != nil || !strings.HasSuffix(run.argv(0), " "+u+"@"+cnIP) {
+			t.Errorf("%q: %v", u, err)
 		}
 	}
 	// From the config file too.

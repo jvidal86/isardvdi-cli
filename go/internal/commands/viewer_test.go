@@ -142,6 +142,18 @@ func TestConsoleSpiceOwn(t *testing.T) {
 	cnSpice(p, cnOwn)
 	rt := t.TempDir()
 	e, run := cnEnv(t, p, "linux", map[string]string{"XDG_RUNTIME_DIR": rt})
+	var modes [2]os.FileMode
+	play := e.Exec
+	e.Exec = func(c *exec.Cmd) error {
+		f := c.Args[len(c.Args)-1]
+		if fi, err := os.Stat(f); err == nil {
+			modes[0] = fi.Mode().Perm()
+		}
+		if fi, err := os.Stat(filepath.Dir(f)); err == nil {
+			modes[1] = fi.Mode().Perm()
+		}
+		return play(c)
+	}
 	if err := Console(e, []string{"athena"}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +166,9 @@ func TestConsoleSpiceOwn(t *testing.T) {
 	}
 	if run.cmds[0].Env != nil {
 		t.Error("your own desktop: the viewer's settings were replaced (clipboard should stay on)")
+	}
+	if runtime.GOOS != "windows" && (modes[0] != 0o600 || modes[1] != 0o700) {
+		t.Errorf("while the viewer ran: file %o, folder %o (want 600, 700)", modes[0], modes[1])
 	}
 	if m, _ := filepath.Glob(filepath.Join(rt, "*")); len(m) != 0 {
 		t.Errorf("not cleaned up: %v", m)
@@ -193,7 +208,7 @@ func TestConsoleSpiceStudentNoClipboard(t *testing.T) {
 
 func TestConsoleSpiceWindowsFindsVirtViewer(t *testing.T) {
 	pf := t.TempDir()
-	for _, v := range []string{"VirtViewer v7.0-256", "VirtViewer v11.0-256"} {
+	for _, v := range []string{"VirtViewer v7.0-256", "VirtViewer v11.0-256", "VirtViewer v9.0-256"} {
 		os.MkdirAll(filepath.Join(pf, v, "bin"), 0o755)
 		os.WriteFile(filepath.Join(pf, v, "bin", "remote-viewer.exe"), nil, 0o755)
 	}
@@ -205,7 +220,7 @@ func TestConsoleSpiceWindowsFindsVirtViewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := run.cmds[0].Args
-	if a[0] != filepath.Join(pf, "VirtViewer v7.0-256", "bin", "remote-viewer.exe") && a[0] != filepath.Join(pf, "VirtViewer v11.0-256", "bin", "remote-viewer.exe") {
+	if a[0] != filepath.Join(pf, "VirtViewer v11.0-256", "bin", "remote-viewer.exe") {
 		t.Errorf("argv %v", a)
 	}
 	if !strings.HasPrefix(a[2], filepath.Join(la, "isardvdi-cli", "isardvdi-console-")) {
@@ -223,10 +238,10 @@ func TestConsoleSpiceWindowsFindsVirtViewer(t *testing.T) {
 
 func cnRDPRoutes(p *cnPortal, id string) {
 	p.routes["GET /api/v4/item/desktop/"+id+"/get-info"] = `{"id":"` + id + `","status":"Started","interfaces":[{"id":"default"},{"id":"wireguard"}]}`
-	p.routes["GET /api/v4/item/desktop/"+id+"/get-viewer/file-rdpgw"] = `{"kind":"file","ext":"rdp","content":` + jsonString(cnRDP) + `}`
+	p.routes["GET /api/v4/item/desktop/"+id+"/get-viewer/file-rdpgw"] = `{"kind":"file","ext":"rdp","content":` + cnJSONString(cnRDP) + `}`
 }
 
-func jsonString(s string) string {
+func cnJSONString(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`)
 	return `"` + r.Replace(s) + `"`
 }
@@ -259,6 +274,12 @@ func TestConsoleRDPLinux(t *testing.T) {
 	e, _ = cnEnv(t, p, "linux", nil, "*")
 	if err := Console(e, []string{"athena", "--rdp"}); err == nil || !strings.Contains(err.Error(), "No RDP client") {
 		t.Errorf("none: %v", err)
+	}
+	// get-info's interfaces as an object keyed by interface: read too.
+	p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-info"] = `{"interfaces":{"default":{},"wireguard":{"ip":"10.2.0.5"}}}`
+	e, run = cnEnv(t, p, "linux", nil)
+	if err := Console(e, []string{"athena", "--rdp"}); err != nil || len(run.cmds) != 1 {
+		t.Errorf("interfaces object: %v", err)
 	}
 	// No WireGuard interface.
 	p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-info"] = `{"interfaces":[{"id":"default"}]}`
@@ -337,7 +358,7 @@ func TestConsoleBrowser(t *testing.T) {
 		t.Errorf("cookie kept: %v %v", err, run.cmds)
 	}
 	for _, bad := range []string{"http://portal.example.cat/v/", "file:///etc/passwd", "https://a.example/x\"y", `https://a.example/x\y`, "https://a.example/x y", "javascript:alert(1)//"} {
-		p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/browser-vnc"] = `{"kind":"browser","viewer":` + jsonString(bad) + `,"cookie":"c"}`
+		p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/browser-vnc"] = `{"kind":"browser","viewer":` + cnJSONString(bad) + `,"cookie":"c"}`
 		e, run = cnEnv(t, p, "linux", nil)
 		if err := Console(e, []string{"athena", "--browser"}); err == nil || len(run.cmds) != 0 {
 			t.Errorf("%q opened", bad)

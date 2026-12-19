@@ -33,7 +33,7 @@ func Viewer(e *Env, args []string) error {
 	}
 	id := t.ID
 	// Not the shared temp folder: another user could plant a file or link at a predictable name.
-	out := filepath.Join(e.runtimeDir(), "isard-"+id+".vv")
+	out := filepath.Join(e.secretRuntimeDir(), "isard-"+id+".vv")
 	if len(args) == 2 {
 		out = args[1]
 	}
@@ -98,9 +98,9 @@ var (
 	browserURLRe = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\s\p{Cc}"\\]*)?$`)
 )
 
-// lines splits server text into lines as bash's $(...) + printf '%s\n' does: trailing newlines
+// rdpLines splits server text into lines as bash's $(...) + printf '%s\n' does: trailing newlines
 // dropped, CR stripped.
-func lines(s string) []string {
+func rdpLines(s string) []string {
 	s = strings.TrimRight(s, "\r\n")
 	l := strings.Split(s, "\n")
 	for i := range l {
@@ -114,7 +114,7 @@ func lines(s string) []string {
 // shared, the clipboard only if clipboard.
 func hardenRDP(content string, clipboard bool) []string {
 	var out []string
-	for _, l := range lines(content) {
+	for _, l := range rdpLines(content) {
 		if rdpLineRe.MatchString(l) && !rdpRedirRe.MatchString(l) {
 			out = append(out, l)
 		}
@@ -133,7 +133,7 @@ func hardenRDP(content string, clipboard bool) []string {
 // the clipboard; the caller does (remote-viewer's settings).
 func hardenVV(content string) string {
 	var b strings.Builder
-	for _, l := range lines(content) {
+	for _, l := range rdpLines(content) {
 		if vvDeviceRe.MatchString(l) {
 			continue
 		}
@@ -285,7 +285,7 @@ func Console(e *Env, args []string) error {
 
 	// The file holds connection secrets (SPICE password; RDP gateway token and the guest's
 	// credentials): keep it in a private folder and delete it when the viewer exits.
-	base := e.runtimeDir()
+	base := e.secretRuntimeDir()
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return err
 	}
@@ -350,7 +350,7 @@ func (e *Env) rdpClient(clipboard bool) ([]string, error) {
 		for _, d := range e.winSystemDirs() {
 			fb = append(fb, filepath.Join(d, "mstsc.exe"))
 		}
-		if p, ok := e.findProgram("mstsc", fb...); ok {
+		if p, ok := e.findProgramOr("mstsc", fb...); ok {
 			return []string{p}, nil
 		}
 		return nil, errors.New("mstsc.exe (Remote Desktop Connection) not found.")
@@ -382,15 +382,33 @@ func (e *Env) findRemoteViewer() (string, error) {
 	for _, v := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
 		if pf := e.Getenv(v); pf != "" {
 			m, _ := filepath.Glob(filepath.Join(pf, "VirtViewer*", "bin", "remote-viewer.exe"))
-			sort.Sort(sort.Reverse(sort.StringSlice(m))) // any one works; the same one every time
+			// The newest first: an older one bundles an older GLib, which may not read the
+			// private settings (XDG_CONFIG_HOME) that turn the clipboard off.
+			sort.SliceStable(m, func(i, j int) bool { return versionLess(m[j], m[i]) })
 			fb = append(fb, m...)
 		}
 	}
-	if p, ok := e.findProgram("remote-viewer", fb...); ok {
+	if p, ok := e.findProgramOr("remote-viewer", fb...); ok {
 		return p, nil
 	}
 	return "", errors.New("remote-viewer.exe not found. Install virt-viewer for Windows\n" +
 		"(https://virt-manager.org/download.html), or use: isardvdi console --browser ...")
+}
+
+var versionNumRe = regexp.MustCompile(`[0-9]+`)
+
+// versionLess compares the numbers in two paths in order ("v7.0" < "v11.0").
+func versionLess(a, b string) bool {
+	x, y := versionNumRe.FindAllString(a, -1), versionNumRe.FindAllString(b, -1)
+	for i := 0; i < len(x) && i < len(y); i++ {
+		if len(x[i]) != len(y[i]) {
+			return len(strings.TrimLeft(x[i], "0")) < len(strings.TrimLeft(y[i], "0"))
+		}
+		if x[i] != y[i] {
+			return x[i] < y[i]
+		}
+	}
+	return len(x) < len(y)
 }
 
 func hasWireguard(info []byte) bool {
@@ -399,7 +417,19 @@ func hasWireguard(info []byte) bool {
 	if !ok {
 		return false
 	}
-	l, _ := m.Get("interfaces").([]any)
+	// A list (apiv4's get-info), or an object keyed by interface (as jq's any(.[]) also reads).
+	var l []any
+	switch x := m.Get("interfaces").(type) {
+	case []any:
+		l = x
+	case *jsonx.Object:
+		for _, k := range x.Keys() {
+			if k == "wireguard" {
+				return true
+			}
+			l = append(l, x.Get(k))
+		}
+	}
 	for _, it := range l {
 		if o, ok := it.(*jsonx.Object); ok && o.Get("id") == "wireguard" {
 			return true

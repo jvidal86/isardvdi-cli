@@ -126,7 +126,7 @@ opt|rdp|$(rdp_pkg)|RDP console: isardvdi console --rdp"
     chromium_ok() { ls -d "$pw_dir"/chromium-* >/dev/null 2>&1; }
 
     # Probe: one line per item (all of them on an install, only the missing ones on an update).
-    PKG_REQ="" PKG_REC="" PKG_OPT="" MISSING_REQ=""
+    PKG_REQ="" PKG_REC="" PKG_OPT=""
     [ "$UPDATING" = 1 ] || info "checking what isardvdi needs ('required' = it won't run without; 'recommended' = most commands; 'optional' = one command):"
     while IFS='|' read -r kind probe pkg why; do
         if present "$probe"; then

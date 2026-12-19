@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -165,11 +164,11 @@ func childEnv(set ...string) []string {
 	return append(out, set...)
 }
 
-// runtimeDir is the private per-user folder for short-lived files holding connection secrets
+// secretRuntimeDir is the private per-user folder for short-lived files holding connection secrets
 // (SPICE password, RDP gateway token): never a predictable name in a shared /tmp. Linux:
 // XDG_RUNTIME_DIR (a tmpfs only the user can enter), else the settings folder. Windows:
 // %LOCALAPPDATA%\isardvdi-cli (not roaming, not synced), else the settings folder.
-func (e *Env) runtimeDir() string {
+func (e *Env) secretRuntimeDir() string {
 	if e.goos() == "windows" {
 		if d := e.Getenv("LOCALAPPDATA"); d != "" {
 			return filepath.Join(d, "isardvdi-cli")
@@ -182,8 +181,8 @@ func (e *Env) runtimeDir() string {
 	return e.Dir
 }
 
-// findProgram finds a program on PATH, else in the first of the given full paths that exists.
-func (e *Env) findProgram(name string, fallbacks ...string) (string, bool) {
+// findProgramOr finds a program on PATH, else in the first of the given full paths that exists.
+func (e *Env) findProgramOr(name string, fallbacks ...string) (string, bool) {
 	if p, err := e.lookPath(name); err == nil {
 		return p, true
 	}
@@ -205,34 +204,14 @@ func (e *Env) winSystemDirs() []string {
 	return []string{filepath.Join(root, "Sysnative"), filepath.Join(root, "System32")}
 }
 
-// portNum reads a port as bash's valid_port does: 1-5 digits, leading zeros allowed (decimal).
-func portNum(s string) (int, bool) {
-	if len(s) < 1 || len(s) > 5 {
-		return 0, false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return 0, false
-		}
-	}
-	n, _ := strconv.Atoi(s)
-	return n, n >= 1 && n <= 65535
-}
-
-// sshUserRe: a login name that can't turn "user@host" into an ssh option or a second argument.
-var sshUserRe = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
+// sshUserRe: a login name that can't turn "user@host" into an ssh option or a second
+// argument: no leading -, no space or control character. "user@domain" and "DOMAIN\\user" are
+// fine (ssh splits the destination at its last @).
+var sshUserRe = regexp.MustCompile(`^[^-\s\p{Cc}][^\s\p{Cc}]*$`)
 
 func checkSSHUser(u string) error {
 	if !sshUserRe.MatchString(u) || len(u) > 64 {
-		return fmt.Errorf("Invalid SSH user \"%s\": letters, digits, . _ - (not starting with -).", sanitize.Clean(u))
+		return fmt.Errorf("Invalid SSH user \"%s\": no spaces, not starting with -.", sanitize.Clean(u))
 	}
 	return nil
-}
-
-// shellQuote quotes a word for a hint the user may copy into a shell.
-func shellQuote(s string) string {
-	if regexp.MustCompile(`^[A-Za-z0-9._/:=@%+-]+$`).MatchString(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

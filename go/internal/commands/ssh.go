@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/jsonx"
 	"github.com/jvidal86/isardvdi-cli/internal/sanitize"
 	"github.com/jvidal86/isardvdi-cli/internal/validate"
@@ -67,7 +66,7 @@ func SSH(e *Env, args []string) error {
 			}
 			if !anyNameHas(deps, pos[0]) {
 				return fmt.Errorf("No deployment matches \"%s\". To run a command on a desktop, put it after --:\n    isardvdi ssh %s -- %s",
-					sanitize.Clean(pos[0]), sanitize.Clean(shellQuote(pos[0])), sanitize.Clean(shellQuote(pos[1])))
+					sanitize.Clean(pos[0]), shellWord(pos[0], e.goos()), shellWord(pos[1], e.goos()))
 			}
 		}
 	default:
@@ -167,36 +166,36 @@ func (e *Env) findSSH() (string, error) {
 		for _, d := range e.winSystemDirs() {
 			fb = append(fb, filepath.Join(d, "OpenSSH", "ssh.exe"))
 		}
-		if p, ok := e.findProgram("ssh", fb...); ok {
+		if p, ok := e.findProgramOr("ssh", fb...); ok {
 			return p, nil
 		}
 		return "", errors.New("ssh.exe not found. Add Windows' OpenSSH client: Settings > System > Optional features > OpenSSH Client.")
 	}
-	if p, ok := e.findProgram("ssh"); ok {
+	if p, ok := e.findProgramOr("ssh"); ok {
 		return p, nil
 	}
 	return "", errors.New("Missing dependency: ssh")
 }
 
-// vpnIface is the name the tunnel runs under: wg-quick (Linux) and WireGuard for Windows both
+// connVPNIface is the name the tunnel runs under: wg-quick (Linux) and WireGuard for Windows both
 // name it after the config file.
-const vpnIface = "isard-vpn"
+const connVPNIface = "isard-vpn"
 
 // unreachable says why port 22 of your desktop can't be reached: the tunnel's state, from this
 // computer's interfaces only (the vpn command owns the full check).
 func (e *Env) unreachable(addr string) error {
 	ifs, _ := connIfaces()
 	own, other := false, ""
-	mine := vpnConfAddr(filepath.Join(e.Dir, "isard-vpn.conf"))
+	mine := connVPNAddr(filepath.Join(e.Dir, "isard-vpn.conf"))
 	for _, i := range ifs {
 		if !i.Up {
 			continue
 		}
-		if i.Name == vpnIface {
+		if i.Name == connVPNIface {
 			own = true
 		}
 		for _, a := range i.Addrs {
-			if mine != "" && a == mine && i.Name != vpnIface {
+			if mine != "" && a == mine && i.Name != connVPNIface {
 				other = i.Name
 			}
 		}
@@ -204,7 +203,7 @@ func (e *Env) unreachable(addr string) error {
 	switch {
 	case own:
 		return fmt.Errorf("Cannot reach %s:22 — '%s' interface is up locally, but the tunnel looks stale.\n"+
-			"IsardVDI invalidates the WireGuard peer when the web session expires. Refresh it:\n    isardvdi vpn reload", addr, vpnIface)
+			"IsardVDI invalidates the WireGuard peer when the web session expires. Refresh it:\n    isardvdi vpn reload", addr, connVPNIface)
 	case other != "":
 		// New keys would stop this tunnel's own copy: fetch the current ones, then update it.
 		return fmt.Errorf("Cannot reach %s:22 — '%s' is up locally, but the tunnel looks stale. Get the\n"+
@@ -214,16 +213,16 @@ func (e *Env) unreachable(addr string) error {
 	}
 }
 
-var vpnAddrRe = regexp.MustCompile(`^\s*Address\s*=\s*([0-9.]+)(/[0-9]+)?\s*$`)
+var connVPNAddrRe = regexp.MustCompile(`^\s*Address\s*=\s*([0-9.]+)(/[0-9]+)?\s*$`)
 
 // vpnConfAddr: the tunnel's own address in the saved VPN config, or "".
-func vpnConfAddr(path string) string {
+func connVPNAddr(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
 	for _, l := range strings.Split(string(b), "\n") {
-		if m := vpnAddrRe.FindStringSubmatch(strings.TrimRight(l, "\r")); m != nil && validate.IPv4(m[1]) {
+		if m := connVPNAddrRe.FindStringSubmatch(strings.TrimRight(l, "\r")); m != nil && validate.IPv4(m[1]) {
 			return m[1]
 		}
 	}
@@ -234,78 +233,20 @@ func vpnConfAddr(path string) string {
 // The bastion checks your key (the one in your portal profile: 'isardvdi bastion key'), then
 // logs into the desktop over its VPN IP with the user and password stored in its settings.
 
-var bastionHostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
-
-// errBastionOff: SSH through the bastion is off for this desktop (or it has no bastion target).
-var errBastionOff = errors.New("bastion off")
-
-// sshBastionConn is the bastion target (the ssh user), host and port of a desktop, checked:
-// they reach ssh's command line.
-func (e *Env) sshBastionConn(id string) (target, host string, port int, err error) {
-	c, err := e.API()
-	if err != nil {
-		return "", "", 0, err
-	}
-	body, err := c.Call("GET", "/api/v4/item/desktop/"+id+"/bastion/active", nil)
-	if err != nil {
-		return "", "", 0, err
-	}
-	v, _ := jsonx.Parse(body)
-	info, ok := v.(*jsonx.Object)
-	if !ok {
-		return "", "", 0, errors.New("Unexpected answer from the server (bastion).")
-	}
-	// SSH off first: a desktop with no bastion target yet reports bastion_enabled false too.
-	sshOn := false
-	if s, ok := info.Get("ssh").(*jsonx.Object); ok && s.Get("enabled") == true {
-		sshOn = true
-	}
-	if !sshOn {
-		return "", "", 0, errBastionOff
-	}
-	if info.Get("bastion_enabled") != true {
-		return "", "", 0, errors.New("The bastion is switched off on this portal.")
-	}
-	target = jsonx.String(jsonx.Or(info.Get("id"), ""))
-	host = jsonx.String(jsonx.Or(info.Get("bastion_domain"), ""))
-	p := jsonx.String(jsonx.Or(info.Get("bastion_ssh_port"), "22"))
-	if !validate.UUID(target) {
-		return "", "", 0, fmt.Errorf("The server returned an invalid bastion target: %s", sanitize.Clean(target))
-	}
-	if !bastionHostRe.MatchString(host) {
-		return "", "", 0, fmt.Errorf("The server returned an invalid bastion host: %s", sanitize.Clean(host))
-	}
-	n, ok := portNum(p)
-	if !ok {
-		return "", "", 0, fmt.Errorf("The server returned an invalid bastion port: %s", sanitize.Clean(p))
-	}
-	return target, host, n, nil
-}
-
-func bastionEnableHint(t *target) string {
-	switch {
-	case t.Own:
-		return "isardvdi bastion on --desktop " + t.ID
-	case t.Dep != "":
-		return "isardvdi bastion on " + t.Dep + "   (for the whole deployment)"
-	default:
-		return "isardvdi bastion on <deployment>"
-	}
-}
-
 // sshBastion connects to t through the bastion.
 func (e *Env) sshBastion(t *target, o sshOpts, timeout time.Duration) error {
 	if o.user != "" {
 		return errors.New("-l can't be used through the bastion: it logs in as the user stored in the\n" +
 			"desktop's settings in the portal (its credentials), not as one you choose.")
 	}
-	target, host, port, err := e.sshBastionConn(t.ID)
-	if errors.Is(err, errBastionOff) {
+	b, err := e.bastionActive(t.ID)
+	if errors.Is(err, errBastionSSHOff) {
 		return fmt.Errorf("SSH through the bastion is off for this desktop. Switch it on with:\n    %s", bastionEnableHint(t))
 	}
 	if err != nil {
 		return err
 	}
+	target, host, port := b.Target, b.Host, b.Port
 	c, err := e.API()
 	if err != nil {
 		return err
@@ -321,7 +262,7 @@ func (e *Env) sshBastion(t *target, o sshOpts, timeout time.Duration) error {
 	}
 	if key == "" {
 		return errors.New("Your portal profile has no SSH key, and the bastion only lets in that key.\n" +
-			"Add your public key: isardvdi bastion key ~/.ssh/id_ed25519.pub")
+			"Add your public key: isardvdi bastion key " + e.bastionKeyHint())
 	}
 	// The bastion only connects to a Started desktop that has its VPN IP. A student's desktop
 	// given by id alone has no known deployment, so no IP to watch: Started is enough there.
@@ -338,7 +279,7 @@ func (e *Env) sshBastion(t *target, o sshOpts, timeout time.Duration) error {
 		return err
 	}
 	hp := fmt.Sprintf("%s:%d", host, port)
-	if err := e.sshBastionHostConfirmed(hp); err != nil {
+	if err := e.bastionHostConfirmed(hp); err != nil {
 		return err
 	}
 	ssh, err := e.findSSH()
@@ -356,30 +297,6 @@ func (e *Env) sshBastion(t *target, o sshOpts, timeout time.Duration) error {
 	argv = append(argv, target+"@"+host)
 	argv = append(argv, o.args...)
 	return e.execSSH(argv)
-}
-
-// sshBastionHostConfirmed: the bastion host comes from the server, and ssh would offer your keys
-// to it and open a shell there. Remembered the first time; a different one later needs a yes.
-func (e *Env) sshBastionHostConfirmed(hp string) error {
-	f := filepath.Join(e.Dir, "bastion-host")
-	b, _ := os.ReadFile(f)
-	known := strings.TrimSpace(string(b))
-	if hp == known {
-		return nil
-	}
-	if known == "" {
-		e.Notef("Bastion: %s (first use; remembered in %s).", hp, f)
-	} else {
-		e.Notef("The portal now names a different bastion: %s (it was %s).", hp, sanitize.Clean(known))
-		ok, err := e.confirm("Connect to " + hp + "?")
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fmt.Errorf("Not connected. If this is expected, delete %s.", f)
-		}
-	}
-	return config.WriteFile(f, []byte(hp+"\n"))
 }
 
 // ---- tunnel: ports of a desktop on this computer's localhost ----------------------------------
@@ -448,8 +365,8 @@ func Tunnel(e *Env, args []string) error {
 		default:
 			return fmt.Errorf("Invalid port spec \"%s\".\n%s", sanitize.Clean(spec), tunnelUsage)
 		}
-		lport, ok1 := portNum(ls)
-		rport, ok2 := portNum(rs)
+		lport, ok1 := decimalPort(ls)
+		rport, ok2 := decimalPort(rs)
 		if !ok1 || !ok2 {
 			return fmt.Errorf("Invalid port spec \"%s\": ports are 1-65535.", sanitize.Clean(spec))
 		}

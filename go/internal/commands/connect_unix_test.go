@@ -30,9 +30,9 @@ func ctrlCExec(t *testing.T, run *cnRun) func(c *exec.Cmd) error {
 	}
 }
 
-// guard keeps the test process alive across the SIGINTs the tests send, in case runChild's
+// ctrlCGuard keeps the test process alive across the SIGINTs the tests send, in case runChild's
 // handler is gone (TestCtrlCDoesNotKillUs is the one that notices that).
-func guard(t *testing.T) {
+func ctrlCGuard(t *testing.T) {
 	if os.Getenv("ISARDVDI_CTRLC_CHILD") != "" {
 		return
 	}
@@ -58,7 +58,7 @@ func TestCtrlCReachesTheChildAndTheConsoleCleansUp(t *testing.T) {
 	cnSpice(p, cnOwn)
 	rt := t.TempDir()
 	e, run := cnEnv(t, p, "linux", map[string]string{"XDG_RUNTIME_DIR": rt})
-	guard(t)
+	ctrlCGuard(t)
 	e.Exec = ctrlCExec(t, run)
 	if err := Console(e, []string{"athena"}); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestCtrlCReachesTheChildAndTheConsoleCleansUp(t *testing.T) {
 func TestCtrlCStopsATunnelWithItsStatus(t *testing.T) {
 	p := newCNPortal()
 	e, run := cnEnv(t, p, "linux", nil)
-	guard(t)
+	ctrlCGuard(t)
 	e.Exec = ctrlCExec(t, run)
 	var xe *ExitError
 	if err := Tunnel(e, []string{"athena", "15432:5432"}); !errors.As(err, &xe) || xe.Code != 130 {

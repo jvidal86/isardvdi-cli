@@ -18,13 +18,19 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | init, login | done | SSO sign-in (`internal/sso`), tested on Linux (Chromium) and native Windows (Edge) against a fake portal + fake Microsoft; **not yet against the real portal** |
 | start, stop | done | `waitStarted`: 5xx/no answer waited out, any other error stops at once, progress line on change + every 10 s; own desktop waits for its IP, a student's for Started only |
 | rename, extend | done | rename: your own desktop only, name checked before any request, `--restart` = stop (wait, 2 s polls) -> edit -> start; never edits a desktop that didn't stop. extend: every `description_code` of the portal's `extend_desktop_timeout` explained (two more than bash: `desktop_no_timeout_rule`, `desktop_extend_time_too_short`); the new time from `scheduled.shutdown` (UTC `%Y-%m-%dT%H:%M%z`) shown in local time; a 5xx keeps exit 75. Linux tests only so far |
-| ssh, tunnel, viewer, console | done | `ssh.go`, `viewer.go`, shared `connect.go` (`ensureStarted`, `runChild`, own bastion connect + TOFU host file). ssh/tunnel: VPN (`HostKeyAlias=isardvdi-<id>`) or bastion (`-p PORT target@host`), exact bash argv, ssh's exit status passed on (130 after Ctrl-C), user/IP/host/port/target checked before ssh, port-22 probe + tunnel state message from interfaces (`isard-vpn` up, or another holding the config's address; the vpn agent's helper should replace it). Windows: `ssh.exe` from PATH, else `%SystemRoot%\Sysnative|System32\OpenSSH`. tunnel: busy local port = answers a dial OR can't be listened on. viewer: `.vv` in XDG_RUNTIME_DIR / `%LOCALAPPDATA%\isardvdi-cli` / config dir, symlink refused, owner/mode fixed, atomic 600. console: SPICE (remote-viewer; Windows: PATH or `%ProgramFiles%\VirtViewer*\bin`), clipboard off for students via a private `XDG_CONFIG_HOME`; `--rdp` FreeRDP/Remmina, Windows `mstsc` with the password as a DPAPI `password 51:b:` blob (`internal/dpapi`), never on a command line; `--browser` xdg-open / `rundll32 url.dll,FileProtocolHandler` (no cmd.exe), URL must be plain https without quotes/backslashes. Tests: `connect_test.go`, `viewer_test.go`, `connect_unix_test.go` (Ctrl-C, re-execs the test binary). Linux tests only so far; the Windows paths are tested from Linux via `GOOS` |
+| ssh | done | `ssh.go` + shared `connect.go` (`ensureStarted`, `runChild`, `childStatus`). Own desktop over the VPN (`-o HostKeyAlias=isardvdi-<id> -o ForwardAgent=no -o ForwardX11=no user@ip`), a student's (or `--bastion`) through `bastion.go`'s `bastionActive`/`bastionHostConfirmed` (`-p PORT ... target@host`): bash's exact argv, ssh's exit status passed on (130 after Ctrl-C), `DISPLAY=` for ssh. User from `-l`, config `SSH_USER`, env `SSH_USER`, `isard`; refused if it starts with `-` or holds space/control (`user@domain`, `DOMAIN\user` allowed). Port-22 probe; the "cannot reach" message from this computer's interfaces (`isard-vpn` up -> `vpn reload`; another interface holding the config's address -> update its copy; else `vpn up`): a stand-in until the vpn port has its own state helper. Windows: `ssh.exe` from PATH, else `%SystemRoot%\Sysnative\OpenSSH`, `System32\OpenSSH`. Tests: `connect_test.go` (test_tunnel.sh 4, test_deployment.sh 5/5b ssh runs), `connect_unix_test.go` (Ctrl-C). Linux tests only so far; Windows paths tested from Linux via `GOOS` |
+| tunnel | done | `ssh.go`: specs as bash (leading zeros decimal, host checked, a local port given twice refused), all checked and the local ports tested before any request; busy = something answers a dial on 127.0.0.1 OR it can't be listened on (Windows lets a bind on 127.0.0.1 through a 0.0.0.0 listener); hint `ss -ltnp` / `netstat -ano | findstr`. Tests: `connect_test.go` (test_tunnel.sh 1-3, including the real-listener check) |
+| viewer | done | `viewer.go`: v4 then v3 path, file or JSON `content`, `hardenVV`; `.vv` in XDG_RUNTIME_DIR / `%LOCALAPPDATA%\isardvdi-cli` / config dir, symlink refused, owner checked, mode 600, atomic; content never printed. Tests: `viewer_test.go` (test_security.sh SPICE hardening) |
+| console | done (Windows SPICE clipboard: unverified, see limits) | `viewer.go`: start if needed, `--rdp` checks the WireGuard interface (get-info list or object) and waits for the guest IP, 10 tries for the viewer data, file in a private 700 folder removed when the viewer exits (Ctrl-C included). SPICE: remote-viewer (Windows: PATH, else the newest `VirtViewer*\bin` under Program Files), clipboard off for others' desktops through a private `XDG_CONFIG_HOME`. RDP: `hardenRDP`; FreeRDP (`+dynamic-resolution`, `/clipboard`/`-clipboard`) or Remmina; Windows `mstsc` with CRLF and the guest password as a DPAPI `password 51:b:` blob (`internal/dpapi`), never on a command line nor in Credential Manager; mstsc asks if that fails. `--browser`: `xdg-open` / `rundll32 url.dll,FileProtocolHandler` (never cmd.exe), URL plain https, no quote/backslash. Tests: `viewer_test.go` (test_security.sh/test_audit.sh RDP vectors), `connect_unix_test.go` |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
 | apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
-| deployments, deployment, students, bastion | todo | |
+| deployments, students, deployment | done | `deployments.go`: `deploymentsMatching` (an id picks only that deployment, a name every one containing it), plan + confirm (`-y`; no terminal: refused), one bulk request per deployment or one per desktop with `--group`, per-student reasons, exit 1 only when all failed, `--wait` (only the desktops whose request went through; an already-Failed one isn't done), internal `--summary` for `schedule run` via `e.deploymentBulk`. Tests: `deployments_test.go` (test_deployment.sh sections 1-3 and 5c; section 4 is start/stop/status/extend's, section 5's ssh runs and the 5b ones through ssh wait for `ssh`, their helpers are tested here; section 7 dispatch: `registry_test.go`). Linux tests only so far |
+| bastion | done | `bastion.go`: status/on/off/key. on/off is read-modify-write keeping keys, HTTP settings and domains (an unreadable answer is never written back). `key` checks the file in Go (no `ssh-keygen`): private key refused, exactly one key line, blob parsed and checked (`internal/sshkey`, fingerprints match `ssh-keygen -lf`), CRLF `.pub` files and `~` (from HOME/USERPROFILE) accepted. For `ssh`: `e.bastionActive` (server values checked, `errBastionSSHOff`), `bastionEnableHint`, `e.bastionHostConfirmed` (`<config>/bastion-host`). Tests: `bastion_test.go`, `internal/sshkey` (test_deployment.sh sections 5, 5b, 6) |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
-| media, template, forget | todo | |
-| update, version | version done | update: replace the binary from GitHub Releases |
+| media | done | `media.go`: list/status/add/desktop/installs. Your own media win over shared ones; the shared list is optional, your own failing is an error; `add` never retries the POST, waits on `e.Now` with only temporary errors retried, `ISARDVDI_MEDIA_TIMEOUT` checked before creating; `installs FILTER` is a case-insensitive regexp (plain text if it isn't one). Tests: `media_test.go` (test_media.sh sections 2-4 and 6's hardware check; section 1 is `internal/api`'s, 6's viewer check waits for `viewer`) |
+| template | done | `template.go`: list/create. Desktop by bash's `find_desktop` (your own), must be Stopped; every `--group` found (exact name or id, `validate.ID`) before the POST. Tests: `template_test.go` (test_media.sh sections 5, 6) |
+| forget | todo | |
+| update, version | done | update: latest GitHub Release (release.yml), this system's binary checked against SHA256SUMS, downloads only from GitHub hosts (redirects too), written next to the program and renamed over it (Windows: the running .exe becomes .old, removed at the next run); --check; daily notice hook (not for dev builds, ISARDVDI_UPDATE_CHECK=0). Differs from bash on purpose: releases, not commits (bash: git pull / install.sh at main) | 
 
 ## Invariants carried over from the bash tests (each needs a Go test)
 
@@ -44,6 +50,8 @@ the child and the program survives to clean up (`TestCtrlCDoesNotKillUs`), viewe
 (no predictable shared-tmp name, symlink refused, 600, atomic). Not ported on purpose: the
 `/dev/tcp` probe injection check (Go dials a validated IP, no shell); "no plain `timeout N`"
 (no shell `timeout` in Go).
+
+Done in deployment/bastion/media/template: server ids checked before a URL (deployments, desktops, groups, media), bastion target/host/port checked before they can reach ssh, a bastion setting written back only when read as an object, only a public key ever sent (`bastion key`), server text cleaned in every table and message.
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
 `check_vpn_conf` (accept/refuse list, routes confirmation), `desktop_state`/`desktop_ip` cleaning
@@ -87,9 +95,10 @@ real portal:
   the private `.rdp` as a DPAPI blob for this user (`password 51:b:`); where policy forbids saved
   RDP passwords mstsc asks for it (it is in the desktop's settings in the portal). Not yet tried
   against the real gateway on Windows.
-- `console` (SPICE) turns the clipboard off for students through `XDG_CONFIG_HOME`, which GLib
-  documents as honoured on Windows too; **not yet verified with virt-viewer for Windows** (check
-  that copy/paste is off in a student's console before relying on it).
+- `console` (SPICE) turns the clipboard off for students through `XDG_CONFIG_HOME`. Current GLib
+  documents it as honoured on Windows; older GLib releases used only the AppData folder there, and
+  virt-viewer for Windows bundles its own GLib (the newest installed VirtViewer is picked). **Not
+  verified on Windows**: check that copy/paste is off in a student's console before relying on it.
 - `console --browser` passes the noVNC URL (with the one-time viewer cookie) on rundll32's
   command line, as bash does with xdg-open.
 
@@ -102,7 +111,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth commands config dpapi jsonx match sanitize secrets validate; do
+    for p in api auth commands config dpapi jsonx match sanitize secrets sshkey validate; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
