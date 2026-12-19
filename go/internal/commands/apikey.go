@@ -417,6 +417,10 @@ func apikeyAutoRenew(e *Env, name string, args []string) {
 		return
 	}
 	tkn, err := browserPortalToken(e, uid, 30*time.Second, false)
+	if errors.Is(err, errLookupInterrupted) {
+		exitInterrupted() // Ctrl-C was meant for the command too: don't run it
+		return
+	}
 	if err != nil || checkPortalToken(tkn, uid, now) != nil {
 		return // another account's session is never even sent to the server
 	}

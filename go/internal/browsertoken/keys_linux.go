@@ -28,6 +28,10 @@ func SystemPasswords(ctx context.Context) [][]byte {
 		return nil
 	}
 	defer conn.Close()
+	return passwordsOn(ctx, conn)
+}
+
+func passwordsOn(ctx context.Context, conn *dbus.Conn) [][]byte {
 	var out [][]byte
 	seen := map[string]bool{}
 	add := func(pw []byte) {

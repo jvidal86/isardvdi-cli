@@ -106,6 +106,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
+    # browsertoken's D-Bus lookup (Linux): dbus-run-session -- env ISARDVDI_TEST_DBUS=1 go test ./internal/browsertoken
     for p in api auth browsertoken commands config jsonx match sanitize secrets sshkey validate; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);

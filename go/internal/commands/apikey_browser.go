@@ -53,12 +53,22 @@ func defaultFindBrowserToken(e *Env, uid string, limit time.Duration, allowExpir
 		o.Debug = func(m string) { e.Notef("%s", sanitize.Clean(m)) }
 	}
 	// Ctrl-C stops the lookup cleanly: the private copies of the cookie databases are deleted.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(sigCtx, limit)
 	defer cancel()
-	return browsertoken.Find(ctx, o)
+	tkn, err := browsertoken.Find(ctx, o)
+	if err != nil && sigCtx.Err() != nil {
+		return "", errLookupInterrupted // Ctrl-C, not the time limit
+	}
+	return tkn, err
 }
+
+// errLookupInterrupted: Ctrl-C during the browser lookup; the command ends with 130.
+var errLookupInterrupted = &ExitError{Code: 130}
+
+// exitInterrupted ends the program from a hook (which can't return an error); tests replace it.
+var exitInterrupted = func() { os.Exit(130) }
 
 // tokenCreds sends a token copied from the web browser: no sign-in, and a rejection is
 // explained as such (api.Portal).
@@ -178,6 +188,9 @@ func tokenFromBrowser(e *Env, url, uid string) (string, error) {
 		return tkn, checkPortalToken(tkn, uid, e.Now())
 	}
 	tkn, err := browserPortalToken(e, uid, 300*time.Second, false)
+	if errors.Is(err, errLookupInterrupted) {
+		return "", err
+	}
 	if err == nil {
 		err = checkPortalToken(tkn, uid, e.Now())
 		if err != nil {

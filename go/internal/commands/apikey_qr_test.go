@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,6 +173,9 @@ func TestQRSmallTerminalNoWindowSaysHowBig(t *testing.T) {
 
 // Linux, terminal too small: bash's Qt helper shows it; the PNG goes on its stdin only.
 func TestQRWindowThroughTheHelper(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Qt helper and its ownership check are Linux only")
+	}
 	a := newAKEnv(t, &keyPortal{})
 	key := qrKey()
 	a.setKey(t, key)

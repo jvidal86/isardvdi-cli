@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -86,16 +87,18 @@ func (p *keyPortal) requests() string {
 
 type akEnv struct {
 	*Env
-	out, err *bytes.Buffer
-	vars     map[string]string
-	p        *keyPortal
-	finder   []string // calls of the browser lookup: "uid limit allowExpired"
-	found    string   // what the browser lookup finds
-	foundErr error
-	terminal bool
-	confirm  []string
-	yes      bool
-	pasted   string
+	out, err       *bytes.Buffer
+	vars           map[string]string
+	p              *keyPortal
+	finder         []string // calls of the browser lookup: "uid limit allowExpired"
+	found          string   // what the browser lookup finds
+	foundErr       error
+	terminal       bool
+	confirm        []string
+	yes            bool
+	pasted         string
+	sso            *fakeSSO
+	signInExpected bool
 }
 
 func newAKEnv(t *testing.T, p *keyPortal) *akEnv {
@@ -108,7 +111,7 @@ func newAKEnv(t *testing.T, p *keyPortal) *akEnv {
 	}
 	cl := api.New(srv.URL, staticCreds{})
 	cl.HTTP = srv.Client()
-	a := &akEnv{out: &bytes.Buffer{}, err: &bytes.Buffer{}, p: p, foundErr: browsertoken.ErrNone,
+	a := &akEnv{out: &bytes.Buffer{}, err: &bytes.Buffer{}, p: p, foundErr: browsertoken.ErrNone, sso: &fakeSSO{},
 		vars: map[string]string{"HOME": t.TempDir()}}
 	a.Env = &Env{In: strings.NewReader(""), Out: a.out, Err: a.err, Dir: dir, HTTP: cl,
 		Getenv:   func(k string) string { return a.vars[k] },
@@ -119,8 +122,9 @@ func newAKEnv(t *testing.T, p *keyPortal) *akEnv {
 		Exec:     func(c *exec.Cmd) error { t.Errorf("unexpected program: %v", c.Args); return errors.New("no") },
 	}
 	a.Env.store = &secrets.Store{Dir: dir} // files only: never the user's keyring
-	saved := []any{findBrowserToken, readHidden, stdoutTerminal, qrTerminal, termSize, waitEnter, ifaceUp}
+	saved := []any{findBrowserToken, readHidden, stdoutTerminal, qrTerminal, termSize, waitEnter, ifaceUp, exitInterrupted}
 	t.Cleanup(func() {
+		exitInterrupted = saved[7].(func())
 		findBrowserToken = saved[0].(func(*Env, string, time.Duration, bool) (string, error))
 		readHidden = saved[1].(func(string) (string, error))
 		stdoutTerminal = saved[2].(func(*Env) bool)
@@ -139,6 +143,12 @@ func newAKEnv(t *testing.T, p *keyPortal) *akEnv {
 	termSize = func(*Env) (int, int) { return 200, 100 }
 	waitEnter = func(string) error { return nil }
 	ifaceUp = func(string) bool { return false }
+	exitInterrupted = func() { t.Error("unexpected exit 130") }
+	t.Cleanup(func() {
+		if len(a.sso.calls) != 0 && !a.signInExpected {
+			t.Error("a SAML sign-in ran (it would log the web browser out)")
+		}
+	})
 	return a
 }
 
@@ -177,7 +187,7 @@ func TestCreateFromBrowserFirstKeyAsksFirst(t *testing.T) {
 	if a.key() != newKey || a.Store().Exists(auth.TokenName) {
 		t.Error("the new key must be stored and the login token forgotten")
 	}
-	if fi, _ := os.Stat(filepath.Join(a.Dir, "apikey")); fi == nil || fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(filepath.Join(a.Dir, "apikey")); fi == nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Error("key file must be private")
 	}
 	o := a.out.String()
@@ -307,6 +317,7 @@ func TestCreateWithSignInUsesALoginToken(t *testing.T) {
 	newKey := akKey(akUID, 90*24*time.Hour)
 	a := newAKEnv(t, &keyPortal{newKey: `{"api_key":"` + newKey + `"}`})
 	a.setKey(t, akKey(akUID, time.Hour)) // a key exists: creating needs a login token anyway
+	a.signInExpected = true
 	if err := Apikey(a.Env, []string{"create"}); err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +649,7 @@ func TestPull(t *testing.T) {
 	if a.key() != pc || strings.Contains(a.out.String()+a.err.String(), pc) || !strings.Contains(a.out.String(), "Valid until") {
 		t.Errorf("copied and stored, never printed:\n%s", a.out)
 	}
-	if fi, _ := os.Stat(filepath.Join(a.Dir, "apikey")); fi == nil || fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(filepath.Join(a.Dir, "apikey")); fi == nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Error("stored privately")
 	}
 	want := []string{"/usr/bin/ssh", "-T", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "--", "isardvdi-peer",
@@ -759,5 +770,24 @@ func TestBrowserPortalTokenReadsTheFakeHome(t *testing.T) {
 	}
 	if _, err := browserPortalToken(a.Env, "someone-else", 10*time.Second, false); !errors.Is(err, browsertoken.ErrNone) {
 		t.Errorf("another account: %v", err)
+	}
+}
+
+// Ctrl-C during the browser lookup ends the command (130): no paste prompt, no request; in
+// the hook, the command the user meant to stop doesn't run.
+func TestBrowserLookupInterrupted(t *testing.T) {
+	a := newAKEnv(t, &keyPortal{newKey: `{"api_key":"` + akKey(akUID, time.Hour) + `"}`})
+	a.terminal, a.foundErr = true, errLookupInterrupted
+	err := Apikey(a.Env, []string{"create", "--from-browser"})
+	var xe *ExitError
+	if !errors.As(err, &xe) || xe.Code != 130 || a.p.putCalls != 0 || strings.Contains(a.err.String(), "Paste") {
+		t.Errorf("%v\n%s", err, a.err)
+	}
+	exited := false
+	exitInterrupted = func() { exited = true }
+	a.setKey(t, akKey(akUID, 24*time.Hour))
+	apikeyAutoRenew(a.Env, "stop", nil)
+	if !exited {
+		t.Error("the hook must end the program on Ctrl-C")
 	}
 }
