@@ -1,0 +1,4 @@
+# Same bytes on every checkout (Windows included): test fixtures compare bytes, and
+# bin/isardvdi must keep LF to run.
+* text=auto eol=lf
+*.ps1 text eol=crlf
