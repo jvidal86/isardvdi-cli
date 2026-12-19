@@ -19,7 +19,7 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | start, stop | done | `waitStarted`: 5xx/no answer waited out, any other error stops at once, progress line on change + every 10 s; own desktop waits for its IP, a student's for Started only |
 | rename, extend | done | rename: your own desktop only, name checked before any request, `--restart` = stop (wait, 2 s polls) -> edit -> start; never edits a desktop that didn't stop. extend: every `description_code` of the portal's `extend_desktop_timeout` explained (two more than bash: `desktop_no_timeout_rule`, `desktop_extend_time_too_short`); the new time from `scheduled.shutdown` (UTC `%Y-%m-%dT%H:%M%z`) shown in local time; a 5xx keeps exit 75. Linux tests only so far |
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
-| vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
+| vpn, vpn-config, vpn-reload | done | `vpn status [--json]`/`up`/`down`/`config [--apply]`/`reload` (alias `restart`), `vpn` alone = config, `vpn-restart`. Allow-list, networks, routes, MTU in `internal/wgconf` (every case of test_security/test_audit/test_reaudit, `wgconf_test.go`); commands in `commands/vpn.go`, test_vpn.sh ported in `vpn_test.go` (exact argv of ip/nmcli/sudo/pkexec/wg-quick and wireguard.exe, for both systems). Linux as bash (NetworkManager, else wg-quick via sudo / sudo -n / pkexec). Windows: `wireguard.exe /installtunnelservice <conf>` / `/uninstalltunnelservice isard-vpn`, state from the `WireGuardTunnel$isard-vpn` service (`internal/wgwin`, read with user rights), local networks from the adapters. Hooks: `vpn` keeps them; the hooks must skip `vpn status`. Not ported on purpose: test_security "your VPN config passes" and test_reaudit "this computer's gateway/DNS are listed" read the real machine (the same parsing is tested on fakes). Linux tests only so far |
 | apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
 | deployments, deployment, students, bastion | todo | |
 | web, schedule | todo | `schedule` uses systemd units on Linux; Windows needs Task Scheduler |
@@ -33,10 +33,13 @@ name incl. non-string names and non-UUID ids (`match`), `exp` claim never evalua
 (`auth`), private files written atomically with no temp file left (`config.WriteFile`), secret
 store never loses a secret to a half-working keyring and never turns "keyring locked" into "no
 key" (`secrets`), tokens only over HTTPS, never follow a redirect, API key / browser token never
-trigger a sign-in on 401 (`api`), config parsed never executed (`config`).
+trigger a sign-in on 401 (`api`), config parsed never executed (`config`), VPN config allow-list,
+private networks that miss the local ones (LAN, gateway, DNS), routes remembered and changes
+confirmed in a terminal, checked again before every root/administrator use, written atomically
+private and never printed (`wgconf`, `commands/vpn.go`).
 
 Todo (from `tests/test_security.sh`, `test_audit.sh`, `test_reaudit.sh`):
-`check_vpn_conf` (accept/refuse list, routes confirmation), RDP file hardening
+RDP file hardening
 (`harden_rdp`), SPICE `.vv` hardening, `desktop_state`/`desktop_ip` cleaning at use sites,
 ssh option injection (`-oProxyCommand`), `ForwardAgent/ForwardX11=no`, Ctrl-C reaches child
 processes, helper file ownership checks, `jwt_exp` float -> integer at every use.
@@ -73,7 +76,21 @@ real portal:
 
 - Chrome/Edge cookies are encrypted with app-bound encryption: `apikey create --from-browser`
   cannot read them. Firefox and the paste-the-cookie fallback are the supported paths.
-- The VPN (WireGuard tunnel service) needs administrator rights.
+- The VPN (WireGuard for Windows' tunnel service) needs administrator rights: run from an elevated
+  terminal, `vpn up/down` calls wireguard.exe directly; otherwise it starts that one wireguard.exe
+  call through the UAC prompt (ShellExecute "runas", no window) and then waits up to 30 s for the
+  service to run or go, since a program started that way can't be waited for. A dismissed prompt
+  stops with "nothing was changed"; no prompt is possible from a session without a desktop.
+- wireguard.exe does **not** copy the config: the service runs as SYSTEM with the path on its command
+  line and reads the file at every start, and it starts with Windows until `vpn down` uninstalls it.
+  So the file must stay where it is while the service is installed (`forget` must refuse then, see
+  `vpnConfInUse`), the check before `up` is not the last read (only the user can change the file),
+  and the config folder must be inside the user's profile (`ISARDVDI_CONFIG_DIR` elsewhere is
+  refused for `up`). `config --apply` and `reload` restart it as uninstall + install.
+- A tunnel the WireGuard app runs (a config imported there, even under the same name) is "other":
+  `down`/`reload` leave it alone and `up` won't replace it, as with another tool's tunnel on Linux.
+- No WSL MTU default on native Windows (no WSL NAT); `ISARDVDI_VPN_MTU` still applies. The Linux build
+  running inside WSL keeps the 1280 default, as bash.
 - An unsigned `.exe` triggers SmartScreen until it is code-signed.
 
 ## Live-account hazards (read before testing against the real portal)
@@ -85,7 +102,7 @@ the bastion key against the real portal without deciding to.
 
 ## Windows checks (run on a Windows host)
 
-    for p in api auth commands config jsonx match sanitize secrets validate; do
+    for p in api auth commands config jsonx match sanitize secrets validate wgconf; do
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
