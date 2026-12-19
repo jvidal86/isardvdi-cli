@@ -408,3 +408,13 @@ func utf16LE(s string) []byte {
 
 // userSID is this user's SID on Windows (a seam for the tests).
 var userSID = currentUserSID
+
+// schedConfigDirCheck: a timer runs 'isardvdi schedule run' with none of this shell's variables, so
+// it reads the default settings folder: scheduling from another one is refused before anything changes.
+func (e *Env) schedConfigDirCheck() error {
+	if d := e.Getenv("ISARDVDI_CONFIG_DIR"); d != "" {
+		return fmt.Errorf("Scheduled runs use the default settings folder, but ISARDVDI_CONFIG_DIR points to %s:\n"+
+			"the timer would not find this schedule. Unset ISARDVDI_CONFIG_DIR to schedule classes.", cleanPath(d))
+	}
+	return nil
+}

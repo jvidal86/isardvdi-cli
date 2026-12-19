@@ -379,7 +379,15 @@ func Tunnel(e *Env, args []string) error {
 		seen[lport] = true
 		// Fail now, with a clear reason, rather than after connecting (ssh would only say
 		// "Address already in use").
-		if e.localPortBusy(lport) {
+		if busy, denied := e.localPortState(lport); denied {
+			if e.goos() == "windows" {
+				return fmt.Errorf("Windows doesn't let programs use local port %d (a range reserved by Hyper-V, WSL or Docker?\n"+
+					"see: netsh interface ipv4 show excludedportrange protocol=tcp). Pick another: isardvdi tunnel ... %d:%s:%d",
+					lport, 18000+lport%1000, host, rport)
+			}
+			return fmt.Errorf("Local port %d needs root here (ports below 1024 do). Use 1024 or more: isardvdi tunnel ... %d:%s:%d",
+				lport, 8000+lport%1000, host, rport)
+		} else if busy {
 			other := lport + 1
 			if lport == 65535 {
 				other = lport - 1
@@ -408,11 +416,25 @@ func Tunnel(e *Env, args []string) error {
 // there. Both checks: on Windows a listener on 0.0.0.0 doesn't stop a bind on 127.0.0.1 (it
 // would only take some of the connections), but it answers the dial.
 func (e *Env) localPortBusy(port int) bool {
+	busy, denied := e.localPortState(port)
+	return busy || denied
+}
+
+// localPortState: busy (in use), or denied (not in use, but this user may not listen there:
+// below 1024 on Linux, a reserved range on Windows).
+func (e *Env) localPortState(port int) (busy, denied bool) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if connDial(addr, time.Second) == nil {
-		return true
+		return true, false
 	}
-	return connListen(addr) != nil
+	err := connListen(addr)
+	if err == nil {
+		return false, false
+	}
+	if portDenied(err) {
+		return false, true
+	}
+	return true, false
 }
 
 func init() {

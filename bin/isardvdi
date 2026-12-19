@@ -2905,8 +2905,8 @@ cmd_apikey() {
             local key code cols rows width height
             key=$(secret_load apikey "$APIKEY_FILE") || die "The keyring can't be read now (locked, or no desktop session)."
             echo "Anyone who sees or photographs this QR code has your API key until $(fmt_epoch "$(apikey_exp)")"
-            echo "(it can't really be revoked). Don't show it on a projector or a shared screen."
-            read -rp "Show it now? [y/N] " code
+            echo "(or until a new key replaces it). Don't show it on a projector or a shared screen."
+            read -rp "Show it now? [y/N] " code || code=""
             [[ "$code" =~ ^[yYsS] ]] || { echo "Not shown."; return; }
             code=$(printf '%s' "$key" | qrencode -t ANSIUTF8 -m 2 -l L) || die "qrencode failed."
             # Here-strings, not pipes into head: an early-closing reader kills printf (pipefail).
@@ -2933,7 +2933,7 @@ Maximise it or make the font smaller (Ctrl+-), then run it again."
             tput smcup 2>/dev/null; tput clear 2>/dev/null
             printf '%s\n' "$code"
             code=""
-            read -rsp "Scan it with mIsardVDI (Scan QR code), then press Enter. " _
+            read -rsp "Scan it with mIsardVDI (Scan QR code), then press Enter. " _ || true  # Ctrl-D too
             tput rmcup 2>/dev/null
             trap - INT TERM
             echo "QR code wiped from the screen."

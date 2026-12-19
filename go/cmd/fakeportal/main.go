@@ -28,7 +28,21 @@ const desktops = `{"desktops":[
  {"id":"1cf16815-bffb-449b-8949-6757e049299a","name":"Windows Lab","status":"Stopped","ip":null},
  {"id":"2cf16815-bffb-449b-8949-6757e049299a","name":"Evil\u001b[2J\tName","status":"Stopped"}]}`
 
-const info = `{"id":"0cf16815-bffb-449b-8949-6757e049299a","name":"Linux Lab","status":"Stopped","ip":null,"interfaces":{"wireguard":{"ip":"10.2.0.5"}}}`
+// For vpn config/status, viewer, deployments and schedule (fake keys, documentation addresses).
+const vpnConf = "[Interface]\nPrivateKey = cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5MDA=\nAddress = 10.0.52.97/32\n\n" +
+	"[Peer]\nPublicKey = cHVibGlja2V5cHVibGlja2V5cHVibGlja2V5cHVibDA=\nEndpoint = vpn.example.com:443\nAllowedIPs = 10.2.0.0/16\nPersistentKeepalive = 25\n"
+
+const spice = `{"kind":"file","ext":"vv","content":"[virt-viewer]\ntype=spice\nhost=192.0.2.1\nport=5900\npassword=fake\nenable-usb-autoshare=1\ndelete-this-file=1"}`
+
+const deploymentID = "d0f16815-bffb-449b-8949-6757e049299a"
+
+const deployments = `{"deployments":[{"id":"` + deploymentID + `","name":"Fake class","total_desktops":2}]}`
+
+const videowall = `{"desktops":[
+ {"id":"3cf16815-bffb-449b-8949-6757e049299a","user_name":"Pol A","group_name":"class-a","status":"Stopped"},
+ {"id":"4cf16815-bffb-449b-8949-6757e049299a","user_name":"Ona B","group_name":"class-a","status":"Started"}]}`
+
+const info = `{"id":"0cf16815-bffb-449b-8949-6757e049299a","name":"Linux Lab","status":"Stopped","ip":null,"interfaces":[{"id":"default"},{"id":"wireguard","ip":"10.2.0.5"}]}` // a list, as apiv4
 
 func main() {
 	caFile := flag.String("ca", "ca.pem", "write the server certificate here")
@@ -54,6 +68,10 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v4/items/desktops", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, desktops) })
 	mux.HandleFunc("/api/v4/item/desktop/0cf16815-bffb-449b-8949-6757e049299a/get-info", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, info) })
+	mux.HandleFunc("/api/v4/item/user/get-vpn", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, vpnConf) })
+	mux.HandleFunc("/api/v4/item/desktop/0cf16815-bffb-449b-8949-6757e049299a/get-viewer/file-spice", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, spice) })
+	mux.HandleFunc("/api/v4/items/deployments", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, deployments) })
+	mux.HandleFunc("/api/v4/item/deployment/"+deploymentID+"/videowall", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, videowall) })
 	mux.HandleFunc("/echo-auth", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Header.Get("Authorization")) })
 	ln, err := tls.Listen("tcp", *addr, &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12})
 	if err != nil {

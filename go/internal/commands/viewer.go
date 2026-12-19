@@ -326,8 +326,13 @@ func Console(e *Env, args []string) error {
 		e.Notef("Opening RDP with %s (close the window to return)...", filepath.Base(argv[0]))
 		argv = rdpArgs(argv, file)
 	}
-	// The viewer's own exit status doesn't matter (closing the window is the normal end).
-	e.runChild(&exec.Cmd{Path: argv[0], Args: argv, Env: env})
+	// The viewer's own exit status doesn't matter (closing the window is the normal end), unless
+	// it was stopped by Ctrl-C: then 130, as bash (killed by SIGINT) ends.
+	err = childStatus(e.runChild(&exec.Cmd{Path: argv[0], Args: argv, Env: env}))
+	var xe *ExitError
+	if errors.As(err, &xe) && xe.Code == 130 {
+		return err
+	}
 	return nil
 }
 
@@ -418,7 +423,7 @@ func hasWireguard(info []byte) bool {
 	if !ok {
 		return false
 	}
-	// A list (apiv4's get-info), or an object keyed by interface (as jq's any(.[]) also reads).
+	// A list (apiv4's get-info, what bash's jq reads); an object keyed by interface is accepted too.
 	var l []any
 	switch x := m.Get("interfaces").(type) {
 	case []any:

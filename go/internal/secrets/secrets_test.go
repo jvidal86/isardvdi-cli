@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -145,6 +146,14 @@ func TestSystemKeyringRoundTrip(t *testing.T) {
 	}
 	if got, err := k.Get(svc, item); err != nil || got != secret {
 		t.Fatalf("%q %v", got, err)
+	}
+	// A login token or API key (a JWT) is about 1-2 KB; Credential Manager allows 2560 bytes.
+	long := strings.Repeat("eyJhbGciOiJIUzI1NiJ9.", 100)[:2000]
+	if err := k.Set(svc, item, long); err != nil {
+		t.Fatalf("a 2000-byte secret: %v", err)
+	}
+	if got, err := k.Get(svc, item); err != nil || got != long {
+		t.Fatalf("a 2000-byte secret read back: %d bytes %v", len(got), err)
 	}
 	if err := k.Delete(svc, item); err != nil {
 		t.Fatal(err)

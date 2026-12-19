@@ -197,8 +197,18 @@ real portal:
   into 1 (`|| exit 1`).
 - Extra arguments are refused (`get A B`, `forget X`, `apikey print X`, `schedule list X`...); bash
   ignores them.
-- `ISARDVDI_START_TIMEOUT` is checked before anything is sent (bash would start the desktop, then
-  time out at once with 0).
+- `ISARDVDI_START_TIMEOUT` and `ISARDVDI_MEDIA_TIMEOUT` are checked before anything is sent (bash
+  would start the desktop or create the media, then time out at once with 0 or a non-number).
+- `ISARDVDI_CONFIG_DIR` (Go only) is refused by `schedule add/edit/enable/disable`: a timer runs
+  with none of the shell's variables, so it would read the default settings folder.
+- `schedule run --from-timer` without an API key logs `FAILED: no API key` and notifies (bash only
+  prints it; under systemd the journal keeps it, a Windows task keeps nothing).
+- `ssh -l USER` refuses a user starting with `-` or holding spaces/control characters.
+- `tunnel` tells a port this user may not listen on (below 1024 on Linux, a reserved range on
+  Windows) from one in use; bash only dials it, and ssh fails after logging in.
+- `console` deletes `isardvdi-console-*` folders older than 10 minutes (on Linux too), left by a
+  console that was killed; the viewer read its file at start.
+- `console --rdp` also accepts `interfaces` as an object keyed by name (apiv4 sends a list).
 - `schedule.log` day names are English (bash's `date +%a` follows the locale).
 - `PORTAL_JWT` from the environment is used (a testing aid with `cmd/fakeportal`); bash unsets it.
   Neither it nor `ISARDVDI_PASSWORD` reaches a child program.

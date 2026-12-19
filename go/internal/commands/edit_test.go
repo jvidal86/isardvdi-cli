@@ -258,3 +258,12 @@ func TestExtendUsage(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// The time with seconds and an offset without a colon, as date -d reads it in bash.
+func TestExtendReadsSecondsWithAnOffset(t *testing.T) {
+	p := &editPortal{state: "Started", shutdown: "2026-12-17T10:30:00+0000"}
+	e, out, _ := editEnv(t, p, nil)
+	if err := Extend(e, []string{"linux"}); err != nil || !strings.Contains(out.String(), "Auto-shutdown extended: 2026-12-17 12:30") {
+		t.Errorf("%v, out %q", err, out)
+	}
+}

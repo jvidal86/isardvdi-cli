@@ -60,8 +60,9 @@ func TestCtrlCReachesTheChildAndTheConsoleCleansUp(t *testing.T) {
 	e, run := cnEnv(t, p, "linux", map[string]string{"XDG_RUNTIME_DIR": rt})
 	ctrlCGuard(t)
 	e.Exec = ctrlCExec(t, run)
-	if err := Console(e, []string{"athena"}); err != nil {
-		t.Fatal(err)
+	var xe *ExitError
+	if err := Console(e, []string{"athena"}); !errors.As(err, &xe) || xe.Code != 130 {
+		t.Fatalf("Ctrl-C: exit 130 as bash: %v", err)
 	}
 	if m, _ := filepath.Glob(filepath.Join(rt, "*")); len(m) != 0 {
 		t.Errorf("the console file outlived Ctrl-C: %v", m)

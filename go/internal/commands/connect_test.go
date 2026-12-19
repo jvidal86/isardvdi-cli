@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -635,6 +636,29 @@ func TestChildStatusCtrlC(t *testing.T) {
 		var x *ExitError
 		if err := childStatus(fakeExit(c.in)); !errors.As(err, &x) || x.Code != c.want {
 			t.Errorf("%d: %v", c.in, err)
+		}
+	}
+}
+
+// A free port this user may not listen on (below 1024 on Linux, a reserved range on Windows) is
+// not "already in use": the message says why and suggests a port that can work.
+func TestTunnelPortDenied(t *testing.T) {
+	for _, tc := range []struct{ goos, want string }{
+		{"linux", "needs root here"}, {"windows", "excludedportrange"},
+	} {
+		p := newCNPortal()
+		e, run := cnEnv(t, p, tc.goos, nil)
+		denied := error(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EACCES)})
+		if tc.goos == "windows" {
+			denied = &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.Errno(10013))}
+		}
+		connListen = func(string) error { return denied }
+		if !portDenied(denied) {
+			continue // that system's error: tested when the tests run there (CI runs both)
+		}
+		err := Tunnel(e, []string{"athena", "1023:5432", "--bastion"})
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "already in use") || len(run.cmds) != 0 {
+			t.Errorf("%s: %v", tc.goos, err)
 		}
 	}
 }

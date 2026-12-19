@@ -520,6 +520,11 @@ func TestSchedRun(t *testing.T) {
 	if err := s.run("run", "t-aso"); err == nil || !strings.Contains(err.Error(), "API key") || len(s.f.calls) != 0 {
 		t.Errorf("no API key: refused (never a Microsoft sign-in): %v %v", err, s.f.calls)
 	}
+	s.w.notify = nil
+	if err := s.run("run", "t-aso", "--from-timer"); err == nil || !strings.Contains(s.lastLog(), "[t-aso] FAILED: no API key") ||
+		len(s.w.notify) != 1 || !strings.HasSuffix(s.w.notify[0], "|critical") {
+		t.Errorf("no API key from the timer: logged and notified (Windows keeps no output): %v %q %q", err, s.lastLog(), s.w.notify)
+	}
 	os.WriteFile(filepath.Join(s.e.Dir, "apikey"), []byte("fake-key"), 0o600)
 	s.e.store = nil
 
@@ -1085,5 +1090,20 @@ func TestSchedWindowsTaskUsesTheSID(t *testing.T) {
 	}
 	if d := parseTask(t, s.w.tasks[`\IsardVDI\isardvdi-schedule-t-sid`]); d.UserID != "S-1-12-1-111-222-333-444" {
 		t.Errorf("UserId %q", d.UserID)
+	}
+}
+
+// A timer doesn't get this shell's ISARDVDI_CONFIG_DIR: scheduling from another folder is refused,
+// with nothing written.
+func TestSchedRefusesACustomConfigDir(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		s := schedEnv(t, goos, map[string]string{"ISARDVDI_CONFIG_DIR": "/elsewhere"})
+		err := s.run("add", "t-cd", "--at", "tue 15:00", "--deployment", "win server")
+		if err == nil || !strings.Contains(err.Error(), "Unset ISARDVDI_CONFIG_DIR") || len(s.w.schtasks)+len(s.w.sysctl) != 0 {
+			t.Errorf("%s: %v %q %q", goos, err, s.w.schtasks, s.w.sysctl)
+		}
+		if b, _ := os.ReadFile(filepath.Join(s.e.Dir, "schedules.json")); strings.Contains(string(b), "t-cd") {
+			t.Errorf("%s: the schedule was kept: %s", goos, b)
+		}
 	}
 }

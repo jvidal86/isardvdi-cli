@@ -173,7 +173,7 @@ func (e *Env) shutdownTime(t *target) string {
 	if !ok {
 		return ""
 	}
-	for _, layout := range []string{"2006-01-02T15:04-0700", time.RFC3339} {
+	for _, layout := range []string{"2006-01-02T15:04-0700", "2006-01-02T15:04:05-0700", time.RFC3339} {
 		if at, err := time.Parse(layout, s); err == nil {
 			return at.In(e.Now().Location()).Format("2006-01-02 15:04")
 		}

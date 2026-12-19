@@ -263,6 +263,12 @@ func Schedule(e *Env, args []string) error {
 		sub, args = args[0], args[1:]
 	}
 	switch sub {
+	case "add", "edit", "enable", "disable":
+		if err := e.schedConfigDirCheck(); err != nil {
+			return err
+		}
+	}
+	switch sub {
 	case "list", "ls":
 		return e.schedList(args)
 	case "add":
@@ -739,7 +745,14 @@ func (e *Env) schedRun(args []string) error {
 	}
 	// Never fall back to a Microsoft sign-in from a timer: it would log the web browser out.
 	if !e.Store().Exists(auth.APIKeyName) {
-		return errors.New("Schedules need an API key (isardvdi apikey create --from-browser).")
+		const msg = "Schedules need an API key (isardvdi apikey create --from-browser)."
+		if fromTimer {
+			// Nobody reads a timer's output (Windows doesn't even keep it): log it and say it.
+			e.schedLog(name, "FAILED: no API key")
+			e.schedNotify(name, "FAILED to start the desktops. "+msg, "critical")
+			e.ntfyPush("IsardVDI: "+name, "FAILED to start the desktops. "+msg, "high")
+		}
+		return errors.New(msg)
 	}
 	if !sEnabled(s) {
 		return e.schedLog(name, "skipped: the schedule is off")
