@@ -32,6 +32,7 @@ type Env struct {
 	// terminal). SSO signs in; nil means sso.Login (tests set a fake).
 	Terminal func() bool
 	SSO      func(context.Context, sso.Options) (string, error)
+	Sleep    func(time.Duration) // nil: time.Sleep (tests advance a fake clock)
 
 	cfg    *config.Config
 	store  *secrets.Store
@@ -112,11 +113,13 @@ var Registry = map[string]Command{
 	"get":    Get,
 	"init":   Init,
 	"login":  Login,
+	"start":  Start,
+	"stop":   Stop,
 }
 
 // NotPorted lists the commands of the bash version that this build doesn't have yet.
 var NotPorted = []string{
-	"start", "stop", "rename", "extend", "ssh", "tunnel", "viewer", "vpn",
+	"rename", "extend", "ssh", "tunnel", "viewer", "vpn",
 	"vpn-config", "vpn-reload", "deployments", "deployment", "bastion", "web", "schedule",
 	"students", "console", "apikey", "media", "template", "forget", "update",
 	// aliases of the above

@@ -83,7 +83,13 @@ AVAILABLE IN THIS BUILD
     init                  Ask for the portal URL and your account, then sign in (opens a browser).
     login                 Sign in again in a visible browser (when the silent refresh stops working).
     list                  Your desktops: name, state, IP, id.
-    status <desktop>      One desktop's details as JSON.
+    status <desktop> | <deployment> <student>
+                          One desktop's details as JSON.
+    start <desktop> | <deployment> <student>
+                          Start it and wait until it is up (your own: until it has an IP).
+                          ISARDVDI_START_TIMEOUT=seconds (default 180).
+    stop [--force] <desktop> | <deployment> <student>
+                          Ask the server to stop it (--force: ask twice, a power-off).
     get </api/path>       GET an API path and print the answer.
     version               This program's version.
 

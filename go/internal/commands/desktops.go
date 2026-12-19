@@ -6,9 +6,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/jvidal86/isardvdi-cli/internal/jsonx"
-	"github.com/jvidal86/isardvdi-cli/internal/match"
 	"github.com/jvidal86/isardvdi-cli/internal/sanitize"
-	"github.com/jvidal86/isardvdi-cli/internal/validate"
 )
 
 // desktops fetches your desktops (the list endpoint matches the web UI and reports status and
@@ -56,38 +54,18 @@ func List(e *Env, args []string) error {
 
 // Status prints one desktop's details as JSON.
 func Status(e *Env, args []string) error {
-	if len(args) == 2 {
-		return errors.New("status <deployment> <student> is not in this build yet.")
-	}
-	if len(args) != 1 {
+	t, err := e.resolveTarget(args)
+	if errors.Is(err, errUsage) {
 		return errors.New("Usage: isardvdi status <desktop> | <deployment> <student>")
 	}
-	list, err := e.desktops()
 	if err != nil {
 		return err
-	}
-	var id string
-	own := false
-	if validate.UUID(args[0]) {
-		id = args[0]
-		for _, it := range list {
-			if m, ok := it.(*jsonx.Object); ok && m.Get("id") == id {
-				own = true
-			}
-		}
-	} else if id, err = match.ByName("desktop", list, args[0], "name", validate.UUID); err != nil {
-		return err
-	} else {
-		own = true
-	}
-	if !validate.UUID(id) {
-		return fmt.Errorf("Invalid desktop id: %s", sanitize.Clean(id))
 	}
 	c, err := e.API()
 	if err != nil {
 		return err
 	}
-	body, err := c.Call("GET", "/api/v4/item/desktop/"+id+"/get-info", nil)
+	body, err := c.Call("GET", "/api/v4/item/desktop/"+t.ID+"/get-info", nil)
 	if err != nil {
 		return err
 	}
@@ -98,11 +76,13 @@ func Status(e *Env, args []string) error {
 	}
 	// State and IP from the list (get-info reports no IP for a student's desktop).
 	n := d
-	if own {
-		for _, it := range list {
-			if m, ok := it.(*jsonx.Object); ok && m.Get("id") == id {
-				n = m
-			}
+	if t.Own || t.Dep != "" {
+		m, err := e.now(t)
+		if err != nil {
+			return err
+		}
+		if m != nil {
+			n = m
 		}
 	}
 	out := jsonx.NewObject()

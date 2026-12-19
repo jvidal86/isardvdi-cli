@@ -129,7 +129,7 @@ func TestStatusErrors(t *testing.T) {
 		want string
 	}{
 		{nil, "Usage"}, {[]string{"a", "b", "c"}, "Usage"}, {[]string{"nothing"}, "No desktop matches"},
-		{[]string{"lab"}, "Multiple desktops"}, {[]string{"a", "b"}, "not in this build"},
+		{[]string{"lab"}, "Multiple desktops"}, {[]string{"a", "b"}, "HTTP 404"},
 	} {
 		e, _, _ := env(t, routes)
 		if err := Status(e, tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {

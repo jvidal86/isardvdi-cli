@@ -14,9 +14,10 @@ Try without a real account: `cmd/fakeportal` + `ISARDVDI_CA_FILE` + `PORTAL_JWT`
 | command | state | notes |
 |---|---|---|
 | list, status `<desktop>`, get | done | tested on Linux and native Windows |
-| status `<deployment> <student>` | todo | needs deployments |
+| status `<deployment> <student>` | done | shared target lookup (`commands/target.go`), bastion-id alias included |
 | init, login | done | SSO sign-in (`internal/sso`), tested on Linux (Chromium) and native Windows (Edge) against a fake portal + fake Microsoft; **not yet against the real portal** |
-| start, stop, rename, extend | todo | polling rules: `poll`/`wait_target` (hard error stops at once, 5xx/network retries, deadline) |
+| start, stop | done | `waitStarted`: 5xx/no answer waited out, any other error stops at once, progress line on change + every 10 s; own desktop waits for its IP, a student's for Started only |
+| rename, extend | todo | reuse `resolveTarget` / `waitStarted` |
 | ssh, tunnel, viewer, console | todo | Windows: built-in OpenSSH, `mstsc`, virt-viewer |
 | vpn, vpn-config, vpn-reload | todo | Windows: WireGuard for Windows (needs administrator); check_vpn_conf rules |
 | apikey (create/status/revoke/pull/qr) | todo | `--from-browser`: Firefox + paste fallback on Windows (see below) |
