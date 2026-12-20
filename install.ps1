@@ -85,6 +85,13 @@ param(
         }
         Write-Host "isardvdi $tag installed: $dest"
         Write-Host "Next: run 'isardvdi init' in a new terminal."
+        Write-Host ""
+        Write-Host "Good to know:"
+        Write-Host "  - The program is not signed yet, so your antivirus or Windows SmartScreen may warn"
+        Write-Host "    about it the first time. It comes from github.com/jvidal86/isardvdi-cli."
+        Write-Host "  - Sign in with your own IsardVDI account ('isardvdi init' asks for it)."
+        Write-Host "  - 'isardvdi vpn up' needs administrator rights on this computer (Windows asks)."
+        Write-Host "    Everything else works without them."
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
