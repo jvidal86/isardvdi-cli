@@ -171,7 +171,7 @@ real portal:
   it is installed but stopped (it would start again with Windows), and waits until it has fully
   stopped, since wireguard.exe's uninstall returns before that and an install over it would fail.
 - `internal/wgwin`: the service query and the adapter list run on CI's Windows; the UAC prompt and a
-  real tunnel service have not. "Up" means the service is Running (WireGuard reports Start pending
+  real tunnel service ran on a real PC (2026-12-20: `vpn up`/`down` as a normal user, see the top). "Up" means the service is Running (WireGuard reports Start pending
   while it reads the config and creates the adapter); one that stops on its own is reported with its
   exit code.
 - A tunnel the WireGuard app runs (a config imported there, even under the same name) is "other":
@@ -196,18 +196,18 @@ real portal:
   of isardvdi.exe (no window); it runs the usual before-command checks, which are throttled and quiet there.
 - `console --rdp` uses mstsc. mstsc ignores a plain `password:s:`, so the guest password goes into
   the private `.rdp` as a DPAPI blob for this user (`password 51:b:`); where policy forbids saved
-  RDP passwords mstsc asks for it (it is in the desktop's settings in the portal). Not yet tried
-  against the real gateway on Windows.
+  RDP passwords mstsc asks for it (it is in the desktop's settings in the portal). The blob's format
+  was checked on a real PC; mstsc against the real gateway was not (the user skipped it on
+  2026-12-20: no test desktop had Remote Desktop on inside).
 - `console` (SPICE) turns the clipboard off for students through `XDG_CONFIG_HOME`: virt-viewer
   v11.0-256 for Windows was shown to read its settings from there (see the top). Copy/paste in a real
   student console is still worth one look.
 - `schedule` on Windows (Task Scheduler): `TestRealTaskScheduler` creates, queries, disables,
   enables and removes a real task on CI's Windows (UTF-16LE XML accepted, `InteractiveToken`, weekly
   triggers 2 min early), and on a real PC as a normal user, where a task also fired (see the top).
-  A school (Azure AD) account is not tried yet. `<UserId>` is the user's SID (a name like
-  `AzureAD\Name` may not map), else `DOMAIN\user`. Not checked: that the task fires and the toast
-  (shown under Windows PowerShell's app id) appears. If the toast never shows, the log and
-  `schedule list` still have the result, and the phone push (ntfy) works the same.
+  `<UserId>` is the user's SID, else `DOMAIN\user`. The toast (shown under Windows PowerShell's app
+  id) was delivered on the real PC. If it ever doesn't show, the log and `schedule list` still have
+  the result, and the phone push (ntfy) works the same.
 - A scheduled class start runs `isardvdi.exe` (a console program) from Task Scheduler, so a console
   window opens for the run (up to about 2 minutes with retries); closing it stops the run. The task runs only while the user is logged on (no password is
   stored), like the systemd user timer.
