@@ -29,6 +29,14 @@ administrator rights, local account; fake portal, never the real one):**
   `virt-viewer\settings` there, `remote-viewer --debug` says "Couldn't load configuration", without
   the variable it reads `%LOCALAPPDATA%\virt-viewer\settings`. So `console`'s private settings file
   (`share-clipboard=false`) is the one used;
+- **against the real portal (2026-12-20, release v0.1.0-rc1 installed with `irm | iex` in
+  Windows PowerShell 5.1):** `login` (the sign-in in a private Edge profile, Microsoft account
+  entered by the teacher), `list`, `status`, `vpn config` (real config and routes), `vpn up` and
+  `vpn down` through the UAC prompt (a dismissed prompt: "nothing was changed"), `vpn status
+  [--json]`, traffic over the tunnel, `ssh` to a desktop over the VPN with Windows' `ssh.exe`
+  (host key saved under its `isardvdi-<id>` alias), `start`/`stop`, `forget`. That found the 2 s
+  port-22 check too short (WireGuard's first handshake after idle: 2.2 s), now 6 s in both builds.
+  Not run: `console --rdp` into mstsc (both Windows desktops tried had Remote Desktop off inside).
 - the mstsc password blob (`dpapi` test, natively): CryptUnprotectData gives exactly the UTF-16LE
   password with no terminator, as PowerShell's `ConvertFrom-SecureString` (the documented way to
   write `password 51:b:`) does. Rule: **a change goes
@@ -233,6 +241,9 @@ real portal:
 - `console` deletes `isardvdi-console-*` folders older than 10 minutes (on Linux too), left by a
   console that was killed; the viewer read its file at start.
 - `console --rdp` also accepts `interfaces` as an object keyed by name (apiv4 sends a list).
+- `console --rdp` checks the WireGuard interface before starting the desktop (bash starts it, then
+  refuses), and waits out the portal's `rdp_not_ready` (409) up to the start timeout with a note,
+  then names the likely cause (Remote Desktop off inside Windows); bash fails after 10 tries (20 s).
 - `schedule.log` day names are English (bash's `date +%a` follows the locale).
 - `PORTAL_JWT` from the environment is used (a testing aid with `cmd/fakeportal`); bash unsets it.
   Neither it nor `ISARDVDI_PASSWORD` reaches a child program.

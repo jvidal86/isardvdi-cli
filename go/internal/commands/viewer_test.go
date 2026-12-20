@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 const cnVV = "[virt-viewer]\ntype=spice\nhost=h\npassword=p\nenable-smartcard=1\nenable-usb-autoshare=1\nusb-filter=-1,-1,-1,-1,1\ndelete-this-file=1"
@@ -398,5 +399,54 @@ func TestConsoleRetriesTheViewerAndChecksTheType(t *testing.T) {
 	e, run = cnEnv(t, p, "linux", nil)
 	if err := Console(e, []string{"athena"}); err != nil || len(run.cmds) != 1 {
 		t.Errorf("start: %v", err)
+	}
+}
+
+// A stopped desktop without the WireGuard card is refused before anything is started (seen on a
+// real portal: the start went out, then the refusal).
+func TestConsoleRDPNoWireguardStartsNothing(t *testing.T) {
+	p := newCNPortal()
+	p.routes["GET /api/v4/items/desktops"] = cnDesktops("Stopped", "")
+	p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-info"] = `{"status":"Stopped","interfaces":[{"id":"default"}]}`
+	e, run := cnEnv(t, p, "linux", nil)
+	if err := Console(e, []string{"athena", "--rdp"}); err == nil || !strings.Contains(err.Error(), "no WireGuard interface") || len(run.cmds) != 0 {
+		t.Fatalf("%v", err)
+	}
+	for _, c := range p.called() {
+		if strings.HasPrefix(c, "PUT ") {
+			t.Errorf("started anyway: %v", p.called())
+		}
+	}
+}
+
+// rdp_not_ready (the portal hasn't seen the guest's RDP service yet) is waited out up to the start
+// timeout, with one note; then a clear reason.
+func TestConsoleRDPWaitsForRDPReady(t *testing.T) {
+	p := newCNPortal()
+	cnRDPRoutes(p, cnOwn)
+	viewer := p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/file-rdpgw"]
+	notReady := `409: {"error":"conflict","description_code":"rdp_not_ready"}`
+	p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/file-rdpgw"] = notReady
+	e, run := cnEnv(t, p, "linux", nil)
+	n := 0
+	e.Sleep = func(d time.Duration) {
+		if n++; n == 15 { // 75 s later Windows' RDP is up
+			p.mu.Lock()
+			p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/file-rdpgw"] = viewer
+			p.mu.Unlock()
+		}
+	}
+	if err := Console(e, []string{"athena", "--rdp"}); err != nil || len(run.cmds) != 1 ||
+		strings.Count(run.err.String(), "Waiting for the desktop's RDP service") != 1 {
+		t.Fatalf("%v %d %s", err, len(run.cmds), run.err)
+	}
+	// Never ready: refused after the start timeout with the likely cause.
+	p.routes["GET /api/v4/item/desktop/"+cnOwn+"/get-viewer/file-rdpgw"] = notReady
+	e, run = cnEnv(t, p, "linux", map[string]string{"ISARDVDI_START_TIMEOUT": "20"})
+	now := time.Now()
+	e.Now = func() time.Time { return now }
+	e.Sleep = func(d time.Duration) { now = now.Add(d) }
+	if err := Console(e, []string{"athena", "--rdp"}); err == nil || !strings.Contains(err.Error(), "Remote Desktop on") || len(run.cmds) != 0 {
+		t.Errorf("%v", err)
 	}
 }

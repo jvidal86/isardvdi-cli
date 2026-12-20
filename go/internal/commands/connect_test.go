@@ -662,3 +662,23 @@ func TestTunnelPortDenied(t *testing.T) {
 		}
 	}
 }
+
+// The port-22 check waits long enough for WireGuard's first handshake after idle (2.2 s measured
+// on Windows): a 2 s check called a working tunnel stale.
+func TestSSHProbeWaitsForTheHandshake(t *testing.T) {
+	p := newCNPortal()
+	e, _ := cnEnv(t, p, "linux", nil)
+	var waited time.Duration
+	cnSeams(t, func(addr string, to time.Duration) error {
+		if strings.HasSuffix(addr, ":22") {
+			waited = to
+		}
+		return nil
+	}, nil, nil)
+	if err := SSH(e, []string{"athena"}); err != nil {
+		t.Fatal(err)
+	}
+	if waited < 5*time.Second {
+		t.Errorf("the port-22 check waits %v", waited)
+	}
+}

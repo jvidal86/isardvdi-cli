@@ -118,7 +118,9 @@ func (e *Env) sshDesktop(t *target, o sshOpts) error {
 	if !validate.IPv4(addr) {
 		return fmt.Errorf("The server returned an invalid IP address: %s", sanitize.Clean(addr))
 	}
-	if connDial(addr+":22", 2*time.Second) != nil {
+	// 6 s: after a few idle minutes WireGuard first redoes its handshake (measured on Windows:
+	// 2.2 s, then 60 ms), and it retries a lost one after 5 s.
+	if connDial(addr+":22", sshProbeTimeout) != nil {
 		return e.unreachable(addr)
 	}
 	user := o.user
@@ -456,3 +458,6 @@ func init() {
     LOCAL:HOST:PORT with HOST as the desktop sees it. E.g. PostgreSQL on athena for
     pgAdmin: isardvdi tunnel athena 15432:5432`})
 }
+
+// sshProbeTimeout: how long the port-22 check before ssh waits (see sshDesktop).
+const sshProbeTimeout = 6 * time.Second

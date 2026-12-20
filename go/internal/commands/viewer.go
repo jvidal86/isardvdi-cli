@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,20 +212,13 @@ func Console(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.ensureStarted(t, timeout, noStart, false)
-	if errors.Is(err, errStartTimeout) {
-		return fmt.Errorf("Timed out after %d s waiting for %s to be Started", int(timeout.Seconds()), id)
-	}
-	if err != nil {
-		return err
-	}
 	c, err := e.API()
 	if err != nil {
 		return err
 	}
 	if kind == "file-rdpgw" {
 		// The RDP gateway connects to the guest's IP, which only exists on the WireGuard
-		// interface and only once the guest OS has booted and taken its address.
+		// interface: checked before starting anything (a stopped desktop lists its interfaces too).
 		body, err := c.Call("GET", "/api/v4/item/desktop/"+id+"/get-info", nil)
 		if err != nil {
 			return err
@@ -233,6 +227,15 @@ func Console(e *Env, args []string) error {
 			return errors.New("This desktop has no WireGuard interface, which RDP needs. Add 'Wireguard VPN' to its\n" +
 				"networks in the web UI (desktop → Edit → Hardware), or use the SPICE console (without --rdp).")
 		}
+	}
+	_, err = e.ensureStarted(t, timeout, noStart, false)
+	if errors.Is(err, errStartTimeout) {
+		return fmt.Errorf("Timed out after %d s waiting for %s to be Started", int(timeout.Seconds()), id)
+	}
+	if err != nil {
+		return err
+	}
+	if kind == "file-rdpgw" {
 		// From the deployment's list for a student's desktop: get-info has no IP for it.
 		if _, err := e.waitStarted(t, timeout, true); errors.Is(err, errStartTimeout) {
 			return fmt.Errorf("Timed out after %d s waiting for the guest IP (is the guest OS up?)", int(timeout.Seconds()))
@@ -242,14 +245,30 @@ func Console(e *Env, args []string) error {
 	}
 	// Right after a start the viewer data can lag a few seconds behind the state.
 	var body []byte
-	for attempt := 1; attempt <= 10; attempt++ {
+	rdpDeadline := e.Now().Add(timeout)
+	for attempt := 1; ; attempt++ {
 		body, err = c.Call("GET", "/api/v4/item/desktop/"+id+"/get-viewer/"+kind, nil)
 		if err == nil {
 			break
 		}
-		if attempt < 10 {
-			e.sleep(2 * time.Second)
+		// rdp_not_ready: the portal confirms the guest's RDP service a while after Windows has
+		// booted (and never if Remote Desktop is off inside it): wait for it, up to the start timeout.
+		if api.ErrorCode(err) == "rdp_not_ready" {
+			if !e.Now().Before(rdpDeadline) {
+				return fmt.Errorf("The portal hasn't confirmed the desktop's RDP service within %d s. Is Remote Desktop on\n"+
+					"inside Windows (Settings → System → Remote Desktop)? The SPICE console works without it (no --rdp).",
+					int(timeout.Seconds()))
+			}
+			if attempt == 1 {
+				e.Notef("Waiting for the desktop's RDP service (Windows is still starting; up to %d s)...", int(timeout.Seconds()))
+			}
+			e.sleep(5 * time.Second)
+			continue
 		}
+		if attempt >= 10 {
+			break
+		}
+		e.sleep(2 * time.Second)
 	}
 	if err != nil {
 		return err

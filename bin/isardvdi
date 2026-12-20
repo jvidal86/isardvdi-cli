@@ -863,8 +863,10 @@ ssh_desktop() {
 
     # The IP comes from the server: check it before it reaches a shell or ssh.
     valid_ipv4 "$ip" || die "The server returned an invalid IP address: $(sanitize "$ip")"
+    # 6 s: after a few idle minutes WireGuard first redoes its handshake (measured: 2.2 s, then
+    # 60 ms), and it retries a lost one after 5 s.
     # shellcheck disable=SC2016  # $1 expands in the child shell, as an argument, not as code
-    if ! timeout --foreground 2 bash -c '</dev/tcp/$1/22' _ "$ip" 2>/dev/null; then
+    if ! timeout --foreground 6 bash -c '</dev/tcp/$1/22' _ "$ip" 2>/dev/null; then
         vpn_state
         if [[ -n "$VPN_DEV" && "$VPN_BY" == wg-quick ]]; then
             die "Cannot reach $ip:22 — '$VPN_DEV' interface is up locally, but the tunnel looks stale.
