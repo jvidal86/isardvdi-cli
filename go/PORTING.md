@@ -37,6 +37,9 @@ administrator rights, local account; fake portal, never the real one):**
   (host key saved under its `isardvdi-<id>` alias), `start`/`stop`, `forget`. That found the 2 s
   port-22 check too short (WireGuard's first handshake after idle: 2.2 s), now 6 s in both builds.
   Not run: `console --rdp` into mstsc (both Windows desktops tried had Remote Desktop off inside).
+- **v0.1.0 (2026-12-20), the first full release:** on the laptop `isardvdi update` went from
+  v0.1.0-rc1 to v0.1.0 (the running `.exe` moved aside), and the plain `irm .../install.ps1 | iex`
+  (no `-Version`) installed v0.1.0, leaving the session's `$ErrorActionPreference` as it was.
 - the mstsc password blob (`dpapi` test, natively): CryptUnprotectData gives exactly the UTF-16LE
   password with no terminator, as PowerShell's `ConvertFrom-SecureString` (the documented way to
   write `password 51:b:`) does. Rule: **a change goes
