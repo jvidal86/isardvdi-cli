@@ -18,6 +18,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-notes.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           name: isardvdi
@@ -29,9 +33,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        # The notes: .github/release-notes.md (install steps, files), then GitHub's changelog.
         # A tag with a "-" (v1.2.0-rc1) is a pre-release: GitHub's "latest" (what 'isardvdi
         # update' and install.ps1 install) skips it.
         run: |
           pre=; case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes $pre \
-            --title "isardvdi $GITHUB_REF_NAME"
+            --notes-file .github/release-notes.md --title "isardvdi $GITHUB_REF_NAME"

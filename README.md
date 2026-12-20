@@ -73,8 +73,9 @@ newer release later. It uses what Windows has or you install: the built-in OpenS
 `tunnel`), `mstsc` (`console --rdp`), [virt-viewer](https://virt-manager.org/download.html)
 (`console`, SPICE), [WireGuard for Windows](https://www.wireguard.com/install/) (`vpn up`, asks for
 administrator rights) and Edge for the Microsoft sign-in. The API key goes to Windows Credential
-Manager; class schedules become Task Scheduler tasks. Windows-specific limits (Firefox only for
-`--from-browser`, what is not yet tried on a real PC) are in [go/PORTING.md](go/PORTING.md).
+Manager; class schedules become Task Scheduler tasks. The program is not signed yet, so an
+antivirus or SmartScreen may warn about it the first time. Windows-specific limits (Firefox only for
+`--from-browser`, what was tested on a real PC) are in [go/PORTING.md](go/PORTING.md).
 
 ## First run
 
