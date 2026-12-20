@@ -294,3 +294,30 @@ Use a non-administrator terminal unless a step says otherwise; ideally a local a
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/$p.test.exe ./internal/$p; done
     # run each .test.exe on Windows with '-test.v' (quote it in PowerShell);
     # ISARDVDI_TEST_KEYRING=1 also tests the real Credential Manager.
+
+## Lessons learned (v0.1.0, 2026-12-20)
+
+What the release work taught, for the next review:
+
+- **Real runs find what tests can't.** CI and fakes were green, yet the first real-portal session found three
+  bugs: the 2 s port-22 check failed on WireGuard's first handshake after idle (2.2 s measured; now 6 s in
+  both builds), `console --rdp` started a desktop before checking it could do RDP, and it gave up on the
+  portal's `rdp_not_ready` while Windows was still booting. Measure on the real thing before choosing a timeout.
+- **Test the published path, not a local copy.** `irm install.ps1 | iex` and `isardvdi update` only work
+  once a non-pre-release exists (`releases/latest` skips `-rc` tags), so they were checked after the v0.1.0
+  tag, on the laptop, from GitHub.
+- **A release needs words, not just files.** `--generate-notes` alone gave a page with only a changelog link.
+  `.github/release-notes.md` (install steps, warnings, which file is for what) now heads every release, and
+  `install.ps1` prints the three things a new Windows user must know (unsigned program, own account, admin
+  only for the VPN).
+- **Driving a Windows laptop from Linux:** the reverse-tunnel ssh link drops; run long steps detached
+  (`Start-Process -WindowStyle Hidden -RedirectStandardOutput`) and poll the file. Windows PowerShell 5.1:
+  quote `'-test.v'`-style flags; `R` is an alias. Use a separate `ISARDVDI_CONFIG_DIR`, and remember the
+  portal allows one web session per account (a test sign-in logs the teacher's browser out).
+- **Ask what a desktop is before starting it.** Two desktops tried for the RDP check had no Remote Desktop
+  (one is Linux), and WIN-SRV-26-nou is a sysprepped template base: booting it spent the sysprep. Re-sealing
+  it from the setup screen (Shift+F10) needed `SkipRearm=1` (rearms used up, `0xc004d307`), sysprep's state
+  values reset (`GeneralizationState=7`, `CleanupState=2`) and an empty `HKLM\SYSTEM\MountedDevices` recreated.
+- **Know when to stop.** The `mstsc` login check was optional; chasing it to satisfy an automatic goal check
+  cost the teacher time. The owner decides what "done" means; an untested item goes in this file, not into
+  more machine starts.
