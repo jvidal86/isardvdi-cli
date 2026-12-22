@@ -221,3 +221,17 @@ func TestMaintenance(t *testing.T) {
 		}
 	}
 }
+
+// Only answers that maintenance can explain ask the maintenance page.
+func TestMaintenanceAskedOnlyWhenItCanExplain(t *testing.T) {
+	for _, st := range []int{0, 200, 404, 409, 428} {
+		if MaintenanceStatus(st) {
+			t.Errorf("%d", st)
+		}
+	}
+	for _, st := range []int{401, 403, 500, 503} {
+		if !MaintenanceStatus(st) {
+			t.Errorf("%d", st)
+		}
+	}
+}

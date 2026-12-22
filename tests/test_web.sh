@@ -133,6 +133,19 @@ check "pull here, no peer: the received session, renewed first" \
 CODE=401 ANSWER='{}'
 run web_pull
 check "received session has ended: fails, file removed" '[[ $rc == 4 && ! -e "$WEB_SESSION_FILE" ]]'
+printf '%s\n' "$NEW" > "$WEB_SESSION_FILE"
+CODE=503
+run web_pull
+check "no answer: exit 75, the received session kept" '[[ $rc == 75 && -e "$WEB_SESSION_FILE" ]]'
+CODE=401
+eval "real_$(declare -f portal_in_maintenance)"
+portal_in_maintenance() { return 0; }
+run web_pull
+check "maintenance: exit 75, the received session kept" '[[ $rc == 75 && -e "$WEB_SESSION_FILE" ]] && grep -qF "$MAINTENANCE_MSG" "$T/out"'
+run web_keepalive
+check "keepalive in maintenance: exit 75, not a dead session" '[[ $rc == 75 ]] && ! grep -q "session has ended" "$T/out"'
+portal_in_maintenance() { real_portal_in_maintenance; }
+rm -f "$WEB_SESSION_FILE"
 run web_pull
 check "nothing received and no peer: says how to start" '[[ $rc != 0 ]] && grep -q -- "--from" "$T/out"'
 

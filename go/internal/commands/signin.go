@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"github.com/jvidal86/isardvdi-cli/internal/auth"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/sso"
@@ -37,8 +38,15 @@ func (e *Env) ssoOptions(c *config.Config, visible bool) sso.Options {
 	}
 }
 
-// signIn runs one sign-in; Ctrl-C closes the browser cleanly instead of killing it.
+// portalInMaintenance asks the portal at url (a seam for the tests).
+var portalInMaintenance = func(url string) bool { return api.New(url, nil).InMaintenance() }
+
+// signIn runs one sign-in; Ctrl-C closes the browser cleanly instead of killing it. During
+// maintenance no sign-in can work: it says so (exit 75) instead of opening a browser.
 func (e *Env) signIn(c *config.Config, visible bool) (string, error) {
+	if portalInMaintenance(c.URL) {
+		return "", &api.HTTPError{Maintenance: true}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	login := e.SSO
@@ -57,6 +65,9 @@ func (e *Env) interactiveSignIn(c *config.Config) (string, error) {
 	case errors.Is(err, sso.ErrTimeout), errors.Is(err, sso.ErrClosed), errors.Is(err, context.Canceled):
 		return "", errors.New("Sign-in not finished.")
 	}
+	if isMaintenance(err) {
+		return "", err
+	}
 	return "", fmt.Errorf("Sign-in failed: %v", err)
 }
 
@@ -71,6 +82,8 @@ func (e *Env) silentSignIn(c *config.Config) (string, error) {
 	switch {
 	case err == nil:
 		return jwt, nil
+	case isMaintenance(err):
+		return "", err
 	case !errors.Is(err, sso.ErrInteractive):
 		return "", fmt.Errorf("Login failed: %v", err)
 	case e.terminal():
@@ -80,6 +93,11 @@ func (e *Env) silentSignIn(c *config.Config) (string, error) {
 		return "", errors.New("Microsoft wants an interactive sign-in. Use instead: isardvdi apikey create --from-browser")
 	}
 	return "", errors.New("Sign-in expired. Run: isardvdi login")
+}
+
+func isMaintenance(err error) bool {
+	var he *api.HTTPError
+	return errors.As(err, &he) && he.Maintenance
 }
 
 func (e *Env) terminal() bool { return e.Terminal != nil && e.Terminal() }
@@ -164,7 +182,7 @@ func Init(e *Env, args []string) error {
 	e.Store().Clear(auth.TokenName)
 	jwt, err := e.interactiveSignIn(c)
 	if err != nil {
-		return fmt.Errorf("%v\nLogin failed; config kept at %s, retry with: isardvdi login", err, file)
+		return fmt.Errorf("%w\nLogin failed; config kept at %s, retry with: isardvdi login", err, file)
 	}
 	if err := e.Store().Save(auth.TokenName, jwt); err != nil {
 		return err
@@ -190,5 +208,7 @@ func debugShot(e *Env) string {
 	if e.Getenv("ISARDVDI_DEBUG") == "" {
 		return ""
 	}
-	return filepath.Join(e.Dir, "sso-debug.png")
+	return filepath.Join(e.Dir, ssoDebugName)
 }
+
+const ssoDebugName = "sso-debug.png"

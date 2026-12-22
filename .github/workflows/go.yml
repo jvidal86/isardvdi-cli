@@ -119,6 +119,14 @@ jobs:
           $failed = $false
           try { ./install.ps1 -SourceDir bad -InstallDir (Join-Path $env:RUNNER_TEMP "bad") } catch { $failed = $true; Write-Host "refused: $_" }
           if (-not $failed) { throw "a tampered binary was installed" }
+          # The new file can't be put in place (as when an antivirus blocks it): the old one stays.
+          function global:Move-Item { throw "blocked by the test" }
+          $failed = $false
+          try { ./install.ps1 -SourceDir dist -InstallDir $dir } catch { $failed = $true; Write-Host "refused: $_" }
+          Remove-Item function:global:Move-Item
+          if (-not $failed) { throw "a failed install was not reported" }
+          & "$dir\isardvdi.exe" version
+          if ($LASTEXITCODE -ne 0) { throw "a failed install left no working isardvdi.exe" }
       - name: Windows PowerShell 5.1, the way users run it (irm | iex)
         shell: powershell
         run: |

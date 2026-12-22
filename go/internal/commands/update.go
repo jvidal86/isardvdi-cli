@@ -271,7 +271,7 @@ func updateNotice(e *Env, name string, args []string) {
 		return
 	}
 	os.Chtimes(stamp, e.Now(), e.Now())
-	if r, err := latestRelease(3 * time.Second); err == nil && r.Tag != BuildVersion {
+	if r, err := latestRelease(3 * time.Second); err == nil && r.Tag != BuildVersion && !olderTag(r.Tag, BuildVersion) {
 		e.Notef("A newer isardvdi is available (%s): run 'isardvdi update'.", r.Tag)
 	}
 }

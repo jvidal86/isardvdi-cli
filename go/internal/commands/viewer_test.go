@@ -450,3 +450,28 @@ func TestConsoleRDPWaitsForRDPReady(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// Waiting for Windows to start doesn't use up the tries: one bad answer after a long wait is retried.
+func TestConsoleRDPSurvivesAHiccupAfterALongWait(t *testing.T) {
+	p := newCNPortal()
+	cnRDPRoutes(p, cnOwn)
+	k := "GET /api/v4/item/desktop/" + cnOwn + "/get-viewer/file-rdpgw"
+	good := p.routes[k]
+	p.routes[k] = `409: {"error":"conflict","description_code":"rdp_not_ready"}`
+	e, run := cnEnv(t, p, "linux", nil)
+	n := 0
+	e.Sleep = func(time.Duration) {
+		n++
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		switch n {
+		case 12:
+			p.routes[k] = "502: bad gateway"
+		case 13:
+			p.routes[k] = good
+		}
+	}
+	if err := Console(e, []string{"athena", "--rdp"}); err != nil || len(run.cmds) == 0 || n != 13 {
+		t.Errorf("err %v, %d programs, %d waits", err, len(run.cmds), n)
+	}
+}

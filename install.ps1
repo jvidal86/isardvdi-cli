@@ -62,10 +62,21 @@ param(
         # Older copies moved aside before; one still running (a long tunnel) can't go yet.
         Get-ChildItem -Path $InstallDir -Filter "isardvdi.exe.old*" -ErrorAction SilentlyContinue |
             Remove-Item -Force -ErrorAction SilentlyContinue
+        $old = $null
         if (Test-Path $dest) {   # a running isardvdi.exe can be renamed, not overwritten
-            Rename-Item $dest ("isardvdi.exe.old-" + [DateTime]::UtcNow.Ticks)
+            $old = "$dest.old-" + [DateTime]::UtcNow.Ticks
+            Rename-Item $dest (Split-Path $old -Leaf)
         }
-        Move-Item (Join-Path $tmp $asset) $dest
+        try {
+            Move-Item (Join-Path $tmp $asset) $dest
+        } catch {   # blocked (an antivirus?): put the old program back
+            $why = $_
+            if ($old) {
+                Remove-Item -Force $dest -ErrorAction SilentlyContinue
+                Rename-Item $old "isardvdi.exe"
+            }
+            throw "Can't put the new isardvdi.exe in place (is an antivirus blocking it?): $why"
+        }
 
         # The user's PATH as stored (REG_EXPAND_SZ: %USERPROFILE%\... entries stay variables).
         $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)

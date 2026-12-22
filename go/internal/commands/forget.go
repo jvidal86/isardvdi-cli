@@ -49,7 +49,8 @@ func Forget(e *Env, args []string) error {
 	}
 	e.Store().Clear(auth.TokenName)
 	gone := []string{vpnFile, filepath.Join(e.Dir, renewStampName), filepath.Join(e.Dir, webSessionName),
-		filepath.Join(e.Dir, "ntfy.conf")} // the phone's secret topic (and token)
+		filepath.Join(e.Dir, "ntfy.conf"),  // the phone's secret topic (and token)
+		filepath.Join(e.Dir, ssoDebugName)} // a sign-in screenshot: may show the account
 	// Console/viewer files hold one-time passwords: the ones 'viewer' left (console deletes its own).
 	for _, d := range []string{e.Dir, e.secretRuntimeDir()} {
 		vv, _ := filepath.Glob(filepath.Join(d, "isard-*.vv"))

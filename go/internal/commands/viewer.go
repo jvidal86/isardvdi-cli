@@ -3,7 +3,6 @@ package commands
 import (
 	"errors"
 	"fmt"
-	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/dpapi"
 	"github.com/jvidal86/isardvdi-cli/internal/fsperm"
@@ -246,7 +246,8 @@ func Console(e *Env, args []string) error {
 	// Right after a start the viewer data can lag a few seconds behind the state.
 	var body []byte
 	rdpDeadline := e.Now().Add(timeout)
-	for attempt := 1; ; attempt++ {
+	waiting := false // for RDP: said once, and not counted among the failed tries
+	for failed := 0; ; {
 		body, err = c.Call("GET", "/api/v4/item/desktop/"+id+"/get-viewer/"+kind, nil)
 		if err == nil {
 			break
@@ -259,13 +260,14 @@ func Console(e *Env, args []string) error {
 					"inside Windows (Settings → System → Remote Desktop)? The SPICE console works without it (no --rdp).",
 					int(timeout.Seconds()))
 			}
-			if attempt == 1 {
+			if !waiting {
+				waiting = true
 				e.Notef("Waiting for the desktop's RDP service (Windows is still starting; up to %d s)...", int(timeout.Seconds()))
 			}
 			e.sleep(5 * time.Second)
 			continue
 		}
-		if attempt >= 10 {
+		if failed++; failed >= 10 {
 			break
 		}
 		e.sleep(2 * time.Second)

@@ -226,6 +226,18 @@ func TestUpdateNoticeOncePerDay(t *testing.T) {
 	}
 }
 
+func TestUpdateNoticeNeverOffersAnOlderRelease(t *testing.T) {
+	g := &fakeGitHub{tag: "v0.1.1"}
+	e, _, _ := updateEnv(t, g, "v0.2.0-rc1")
+	var errb bytes.Buffer
+	e.Err = &errb
+	stderrTerminal = func() bool { return true }
+	updateNotice(e, "list", nil)
+	if g.hits != 1 || errb.Len() != 0 {
+		t.Errorf("hits %d, %q", g.hits, errb.String())
+	}
+}
+
 func TestUpdateNeverInstallsAnOlderRelease(t *testing.T) {
 	g := &fakeGitHub{tag: "v1.2.0", bin: []byte("OLDER")}
 	e, out, self := updateEnv(t, g, "v1.3.0")

@@ -34,6 +34,6 @@ Then, in a new terminal: `isardvdi init`. Later: `isardvdi update`.
 | `isardvdi-windows-arm64.exe` | Windows on ARM |
 | `isardvdi-windows-386.exe` | 32-bit Windows |
 | `isardvdi-linux-amd64`, `isardvdi-linux-arm64` | Linux, a single program without the helpers `install.sh` adds |
-| `SHA256SUMS` | checksums; the installers and `isardvdi update` check against it |
+| `SHA256SUMS` | checksums; the Windows installer and the programs' `isardvdi update` check against it |
 
 Full guide: [README](https://github.com/jvidal86/isardvdi-cli#readme).

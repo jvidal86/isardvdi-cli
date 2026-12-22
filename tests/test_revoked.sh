@@ -58,4 +58,21 @@ out=$'Waiting...\n'"$MAINTENANCE_MSG"
 check "maintenance: the log keeps that line" '[[ "$(sched_cause "$out")" == "$MAINTENANCE_MSG" ]]'
 check "maintenance: the push says start them later, not a new key" '[[ "$(sched_hint "$out")" == *"under maintenance"* && "$(sched_hint "$out")" != *apikey* ]]'
 
+echo "== 5 no sign-in starts during maintenance (no API key, no valid token)"
+# In a fresh shell: this script replaces get_jwt.
+cat > "$T/nosignin.sh" <<EOF3
+source "$REPO/bin/isardvdi"; set +e
+HELPER="$T/helpers/sso_login.py"; using_apikey() { return 1; }; secret_exists() { return 1; }
+secret_load() { return 1; }; secret_clear() { :; }
+PATH="$T/binmaint:\$PATH"
+( api_call GET /api/v4/items/desktops ); echo "RC=\$?"
+( cmd_login ); echo "LOGIN=\$?"
+EOF3
+rm -f "$T/SSO_CALLED"
+bash "$T/nosignin.sh" > "$T/out" 2>&1
+check "a command: exit 75, says maintenance" 'grep -qx "RC=75" "$T/out" && grep -qF "$MAINTENANCE_MSG" "$T/out"'
+check "login: exit 75" 'grep -qx "LOGIN=75" "$T/out"'
+check "the sign-in helper never ran" '[[ ! -e "$T/SSO_CALLED" ]]'
+check "404, 409 and no network don't ask the maintenance page" '! ( portal_in_maintenance() { return 0; }; maintenance_failure 404 || maintenance_failure 409 || maintenance_failure 000 )'
+
 finish

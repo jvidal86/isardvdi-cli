@@ -223,7 +223,9 @@ check_helper() {
 
 sso_login() {
     # Stdout: raw JWT. Pass --visible for an interactive browser sign-in.
+    # Exit 75 during maintenance: no sign-in can work then, and trying one opens a browser.
     check_helper "$HELPER"
+    if portal_in_maintenance; then err "$MAINTENANCE_MSG"; return 75; fi
     python3 "$HELPER" --url "$URL" --profile "$PROFILE_DIR" --user "${USERNAME:-}" "$@"
 }
 
@@ -238,7 +240,7 @@ do_login() {
     if [[ $rc -eq 4 ]]; then
         if [[ -t 0 && -t 2 ]]; then
             err "Silent sign-in not possible; opening the browser..."
-            jwt=$(sso_login --visible) || return 1
+            jwt=$(sso_login --visible) || { [[ $? -eq 75 ]] && return 75; return 1; }
         elif secret_exists apikey "$APIKEY_FILE"; then
             err "Microsoft wants an interactive sign-in. Use instead: isardvdi apikey create --from-browser"
             return 1
@@ -246,6 +248,8 @@ do_login() {
             err "Sign-in expired. Run: isardvdi login"
             return 1
         fi
+    elif [[ $rc -eq 75 ]]; then
+        return 75   # under maintenance: sso_login has said so
     elif [[ $rc -ne 0 ]]; then
         err "Login failed (helper exit $rc)."
         return 1
@@ -307,7 +311,7 @@ your browser and run: isardvdi apikey create --from-browser"
             return
         fi
     fi
-    jwt=$(do_login) || exit 1
+    jwt=$(do_login) || exit $?
     printf '%s' "$jwt" | secret_save token "$TOKEN_FILE"
     printf '%s' "$jwt"
 }
@@ -320,6 +324,9 @@ portal_in_maintenance() {
     curl -sS --proto =https --connect-timeout 10 --max-time 15 --globoff \
         "$URL/api/v4/maintenance/status" 2>/dev/null | jq -e '.enabled == true' >/dev/null 2>&1
 }
+# maintenance_failure HTTP-STATUS: a refused token or a server error, and the portal says it is under
+# maintenance. Other failures (404, 409, no network) mean what they say: nothing more is asked.
+maintenance_failure() { [[ "$1" == 401 || "$1" == 403 || "$1" == 5* ]] && portal_in_maintenance; }
 
 api_call() {
     # api_call METHOD PATH [JSON-BODY]. With a login token, auto-retries once on HTTP 401:
@@ -331,7 +338,7 @@ api_call() {
     local body_args=()
     [[ -n "$data" ]] && body_args=(-H "Content-Type: application/json" --data-binary "$data")
     for attempt in 1 2; do
-        jwt=$(get_jwt) || return 1
+        jwt=$(get_jwt) || { [[ $? -eq 75 ]] && return 75; return 1; }
         # The header comes from a file descriptor, not argv: argv is world-readable in ps/proc,
         # and an API key is valid for up to a year.
         local curl_rc=0
@@ -345,7 +352,7 @@ api_call() {
         if [[ $curl_rc -ne 0 ]]; then status=000; body="network error (curl exit $curl_rc)"; fi
         # Before reading a failure as a rejected key (or signing in again, which would log the
         # browser out), ask whether the portal is simply under maintenance: 75, try later.
-        if [[ "$status" != 2* && $attempt -eq 1 ]] && portal_in_maintenance; then
+        if [[ $attempt -eq 1 ]] && maintenance_failure "$status"; then
             err "$MAINTENANCE_MSG"
             return 75
         fi
@@ -670,7 +677,7 @@ cmd_login() {
 your web browser out). See: isardvdi apikey status. To go back to sign-ins: isardvdi apikey revoke"
     secret_clear token "$TOKEN_FILE"
     local jwt
-    jwt=$(sso_login --visible) || exit 1
+    jwt=$(sso_login --visible) || { [[ $? -eq 75 ]] && exit 75; exit 1; }
     printf '%s' "$jwt" | secret_save token "$TOKEN_FILE"
     echo "Logged in."
 }
@@ -1795,6 +1802,7 @@ web_renew() {
         --data-binary '{}' "$URL/authentication/renew") || resp=$'\n000'
     status="${resp##*$'\n'}"
     body="${resp%$'\n'*}"
+    if maintenance_failure "$status"; then err "$MAINTENANCE_MSG"; exit 75; fi
     case "$status" in
         200) ;;
         401|403)
@@ -1951,7 +1959,12 @@ web_pull() {
         tkn=$(peer_ssh "$peer" "web token" </dev/null) || rc=$?   # nothing to send: don't hold the terminal
         [[ $rc -eq 0 ]] || die "Couldn't get the session from $peer (exit $rc; see above)."
     elif [[ -f "$WEB_SESSION_FILE" ]]; then
-        tkn=$(web_renew "$(cat "$WEB_SESSION_FILE")") || { rc=$?; rm -f "$WEB_SESSION_FILE"; exit "$rc"; }
+        tkn=$(web_renew "$(cat "$WEB_SESSION_FILE")") || {
+            rc=$?
+            # Ended or unusable: don't try it again. No answer or maintenance (75): it may still be good.
+            [[ $rc -eq 75 ]] || rm -f "$WEB_SESSION_FILE"
+            exit "$rc"
+        }
         printf '%s\n' "$tkn" | write_secret "$WEB_SESSION_FILE"
     else
         die "No other computer to pull from. Once: isardvdi web pull --from [USER@]HOST
@@ -2997,13 +3010,15 @@ Maximise it or make the font smaller (Ctrl+-), then run it again."
             secret_clear apikey "$APIKEY_FILE"
             if [[ $server_ok -eq 1 ]]; then
                 echo "Deleted the API key and the server's record of it. Back to SAML login sessions."
+                echo "The portal checks keys against that record, so copies of this key (other"
+                echo "computers, the phone app) stop working too."
             elif [[ $server_ok -eq 2 ]]; then
                 echo "Deleted the expired API key. Back to SAML login sessions."
             else
                 echo "Deleted the API key, but the server's record could not be removed (see above)."
+                echo "Copies of the key (other computers, the phone app) keep working until it expires,"
+                echo "or until a new key is made: 'isardvdi apikey create --from-browser' replaces it."
             fi
-            echo "Note: IsardVDI does not check keys against that record, so a copy of the key"
-            echo "keeps working until it expires."
             ;;
         *) die "Usage: isardvdi apikey [create [--from-browser] [--days N] | status | print | qr [--window] | revoke | pull]" ;;
     esac
@@ -3522,9 +3537,9 @@ FILES
         Kept in the system keyring (Secret Service: GNOME Keyring, KWallet) when
         there is one, else in $APIKEY_FILE and $TOKEN_FILE (mode 600).
         The token is a cached SAML login, refreshed 5 minutes before it expires
-        and not used while an API key exists. IsardVDI does not check API keys
-        against the server's record, so a key keeps working until it expires
-        even after 'apikey revoke' — treat it as a secret.
+        and not used while an API key exists. IsardVDI keeps one API key per account:
+        a new key, or 'apikey revoke', stops every copy of the old one. Until then
+        anyone who has it can use your account — treat it as a secret.
     $VPN_FILE
         WireGuard config (\`Address\`, \`PrivateKey\`, peer info). Mode 600.
         This file contains a private key — treat it as a secret.

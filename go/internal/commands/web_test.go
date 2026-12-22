@@ -33,14 +33,20 @@ type renewPortal struct {
 	code   int    // status to answer
 	answer string // body to answer
 	abort  bool   // close the connection without an answer
+
+	maintenance bool // what its public maintenance page says
 }
 
 func (p *renewPortal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	body, _ := io.ReadAll(r.Body)
 	p.log = append(p.log, r.Method+" "+r.URL.Path+"|"+r.Header.Get("Authorization")+"|"+r.Header.Get("Content-Type")+"|"+string(body))
-	code, answer, abort := p.code, p.answer, p.abort
+	code, answer, abort, maintenance := p.code, p.answer, p.abort, p.maintenance
 	p.mu.Unlock()
+	if maintenance && r.URL.Path == "/api/v4/maintenance/status" {
+		io.WriteString(w, `{"enabled":true}`)
+		return
+	}
 	if abort {
 		panic(http.ErrAbortHandler)
 	}
@@ -919,5 +925,33 @@ func TestWebLinkWindows(t *testing.T) {
 	}
 	if w.calls[0][0] != `C:\Windows\System32\OpenSSH\ssh.exe` {
 		t.Errorf("%q", w.calls)
+	}
+}
+
+// Maintenance is "try later" (75), never "your session has ended"; and a failure that may pass
+// keeps the session received from the other computer.
+func TestWebDuringMaintenance(t *testing.T) {
+	w := newWebEnv(t)
+	w.found, w.foundErr = webLogin(akUID, time.Hour), nil
+	w.p.code, w.p.answer, w.p.maintenance = 401, `{}`, true
+	err := Web(w.Env, []string{"keepalive"})
+	if webExitCode(err) != 75 || !strings.Contains(err.Error(), "maintenance") {
+		t.Errorf("keepalive: %d %v", webExitCode(err), err)
+	}
+	for _, c := range []struct {
+		code        int
+		maintenance bool
+		exit        int
+		kept        bool
+	}{{401, true, 75, true}, {503, false, 75, true}, {401, false, 4, false}} {
+		if err := config.WriteFile(w.webSessionFile(), []byte(webLogin(akUID, time.Hour)+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		w.p.code, w.p.maintenance = c.code, c.maintenance
+		err := Web(w.Env, []string{"pull"})
+		_, st := os.Stat(w.webSessionFile())
+		if webExitCode(err) != c.exit || (st == nil) != c.kept {
+			t.Errorf("%+v: exit %d (%v), kept %v", c, webExitCode(err), err, st == nil)
+		}
 	}
 }

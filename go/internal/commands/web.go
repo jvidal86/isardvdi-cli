@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"github.com/jvidal86/isardvdi-cli/internal/auth"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/jsonx"
@@ -143,6 +144,8 @@ func webRenew(e *Env, tkn string) (string, error) {
 	}
 	switch {
 	case status == 200:
+	case api.MaintenanceStatus(status) && cl.InMaintenance():
+		return "", &ExitError{Code: exitNoAnswer, Msg: api.MaintenanceMsg}
 	case status == 401 || status == 403:
 		msg := fmt.Sprintf("The web session has ended (its maximum time, or nothing renewed it in time): sign in\nagain to %s in your browser.", c.URL)
 		// The browser saves its cookies a little later: right after a sign-in, the one on
@@ -338,7 +341,11 @@ func webPull(e *Env, args []string) error {
 		}
 		tkn, err = webRenew(e, noSpace(string(b)))
 		if err != nil {
-			os.Remove(file) // ended (or unusable): don't try it again
+			// Ended or unusable: don't try it again. No answer or maintenance: it may still be good.
+			var xe *ExitError
+			if !(errors.As(err, &xe) && xe.Code == exitNoAnswer) {
+				os.Remove(file)
+			}
 			return err
 		}
 		tkn = noSpace(tkn)

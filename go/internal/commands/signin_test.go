@@ -3,11 +3,14 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jvidal86/isardvdi-cli/internal/api"
 	"github.com/jvidal86/isardvdi-cli/internal/auth"
 	"github.com/jvidal86/isardvdi-cli/internal/config"
 	"github.com/jvidal86/isardvdi-cli/internal/secrets"
@@ -53,6 +56,7 @@ func signinEnv(t *testing.T, input string, noConfig bool, answers ...error) (*En
 			t.Fatal(err)
 		}
 	}
+	noMaintenance(t, false)
 	f := &fakeSSO{answers: answers}
 	var out, errb bytes.Buffer
 	e := &Env{In: strings.NewReader(input), Out: &out, Err: &errb, Dir: dir,
@@ -209,5 +213,50 @@ func TestAPIUsesSilentSignIn(t *testing.T) {
 	}
 	if cached, _ := e.Store().Load(auth.TokenName); cached != jwt {
 		t.Errorf("cached %q", cached)
+	}
+}
+
+// noMaintenance answers the maintenance question without a network.
+func noMaintenance(t *testing.T, on bool) {
+	saved := portalInMaintenance
+	portalInMaintenance = func(string) bool { return on }
+	t.Cleanup(func() { portalInMaintenance = saved })
+}
+
+// During maintenance no sign-in starts, silent or visible: a temporary error (exit 75).
+func TestNoSignInDuringMaintenance(t *testing.T) {
+	for name, run := range map[string]func(*Env) error{
+		"login": func(e *Env) error { return Login(e, nil) },
+		"init":  func(e *Env) error { return Init(e, nil) },
+		"a command with an expired token": func(e *Env) error {
+			c, _ := e.Config()
+			_, err := e.silentSignIn(c)
+			return err
+		},
+	} {
+		e, f, _, _ := signinEnv(t, "https://isard.example.cat\n\n\n", false)
+		noMaintenance(t, true)
+		err := run(e)
+		var he *api.HTTPError
+		if !errors.As(err, &he) || !he.Temporary() || !strings.Contains(err.Error(), "maintenance") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%s: %d sign-ins started", name, len(f.calls))
+		}
+	}
+}
+
+func TestForgetDeletesTheDebugScreenshot(t *testing.T) {
+	e, _, _, _ := signinEnv(t, "", false)
+	f := filepath.Join(e.Dir, ssoDebugName)
+	if err := os.WriteFile(f, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Forget(e, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Errorf("still there: %v", err)
 	}
 }

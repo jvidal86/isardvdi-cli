@@ -165,7 +165,7 @@ func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
 		status, out = c.send(method, path, body, jwt)
 		// Before reading a failure as a rejected key (or retrying a sign-in, which would log the
 		// browser out), ask the portal whether it is simply under maintenance.
-		if (status < 200 || status > 299) && attempt == 1 && c.inMaintenance() {
+		if attempt == 1 && MaintenanceStatus(status) && c.InMaintenance() {
 			return nil, &HTTPError{Method: method, Path: path, Status: status, Body: string(out), Maintenance: true}
 		}
 		if status == 401 || status == 403 {
@@ -189,9 +189,13 @@ func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
 	return out, nil
 }
 
-// inMaintenance: the portal's own public flag (GET /api/v4/maintenance/status, no token sent:
+// MaintenanceStatus: an answer that maintenance can explain (a refused token, a server error).
+// Others (404, 409, no network) mean what they say: the portal isn't asked.
+func MaintenanceStatus(status int) bool { return status == 401 || status == 403 || status >= 500 }
+
+// InMaintenance: the portal's own public flag (GET /api/v4/maintenance/status, no token sent:
 // {"enabled":true} during maintenance). No answer, or any other answer, counts as no.
-func (c *Client) inMaintenance() bool {
+func (c *Client) InMaintenance() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+"/api/v4/maintenance/status", nil)
