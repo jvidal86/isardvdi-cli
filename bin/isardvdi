@@ -312,6 +312,15 @@ your browser and run: isardvdi apikey create --from-browser"
     printf '%s' "$jwt"
 }
 
+# During maintenance the portal refuses every token (401 "Error when decoding token"), which would
+# otherwise read as a dead API key. Its public flag (no token sent) tells the two apart; no answer
+# or any other answer counts as "not in maintenance". The schedule log looks for this text.
+MAINTENANCE_MSG="The IsardVDI portal is under maintenance: try again when it ends (its login page says until when)."
+portal_in_maintenance() {
+    curl -sS --proto =https --connect-timeout 10 --max-time 15 --globoff \
+        "$URL/api/v4/maintenance/status" 2>/dev/null | jq -e '.enabled == true' >/dev/null 2>&1
+}
+
 api_call() {
     # api_call METHOD PATH [JSON-BODY]. With a login token, auto-retries once on HTTP 401:
     # IsardVDI revokes the session when the same user logs in elsewhere (e.g. the web browser).
@@ -334,6 +343,12 @@ api_call() {
         status="${resp##*$'\n'}"
         body="${resp%$'\n'*}"
         if [[ $curl_rc -ne 0 ]]; then status=000; body="network error (curl exit $curl_rc)"; fi
+        # Before reading a failure as a rejected key (or signing in again, which would log the
+        # browser out), ask whether the portal is simply under maintenance: 75, try later.
+        if [[ "$status" != 2* && $attempt -eq 1 ]] && portal_in_maintenance; then
+            err "$MAINTENANCE_MSG"
+            return 75
+        fi
         # Never fall back to a SAML login from a portal token or an API key: that would log the
         # web browser out.
         if [[ "$status" == "401" || "$status" == "403" ]] && [[ -n "${PORTAL_JWT:-}" ]]; then
@@ -2492,7 +2507,7 @@ sched_minutes_late() {
 # says what to do), else the last line (where the CLI's own error ends up).
 sched_cause() {
     local out="$1" line
-    for line in "$APIKEY_REVOKED_MSG" "The API key is in the system keyring, which can't be read now"; do
+    for line in "$MAINTENANCE_MSG" "$APIKEY_REVOKED_MSG" "The API key is in the system keyring, which can't be read now"; do
         if [[ "$out" == *"$line"* ]]; then
             printf '%s\n' "$out" | grep -F -m 1 "$line"
             return
@@ -2504,6 +2519,8 @@ sched_cause() {
 # What a failure notification says to do: only text of ours (notifications can render markup).
 sched_hint() {
     case "$1" in
+        *"$MAINTENANCE_MSG"*)
+            echo "The IsardVDI portal is under maintenance: start them when it ends (isardvdi schedule run NAME)." ;;
         *"$APIKEY_REVOKED_MSG"*)
             echo "The portal no longer accepts the API key (a newer one was made). Copy it from the device that has it: isardvdi apikey pull, or isardvdi apikey create --from-browser here." ;;
         *"API key rejected"*|*"API key has expired"*)

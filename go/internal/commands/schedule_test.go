@@ -829,6 +829,14 @@ func TestSchedCauseAndHint(t *testing.T) {
 	if h := schedHint(key); !strings.Contains(h, "keyring") || !strings.Contains(h, "locked") {
 		t.Errorf("keyring: %q", h)
 	}
+	// Maintenance: logged as such (not as a dead key), and the push says to start them later.
+	maint := "Waiting...\n" + api.MaintenanceMsg + "\n"
+	if got := schedCause(maint); got != api.MaintenanceMsg {
+		t.Errorf("maintenance log line: %q", got)
+	}
+	if h := schedHint(maint); !strings.Contains(h, "under maintenance") || strings.Contains(h, "apikey") {
+		t.Errorf("maintenance: %q", h)
+	}
 	if h := schedHint("HTTP 000 on GET /x: network error (curl exit 6)"); h != "No connection to the portal." {
 		t.Errorf("network: %q", h)
 	}

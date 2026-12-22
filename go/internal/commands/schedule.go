@@ -855,7 +855,7 @@ func (e *Env) schedAttempt(s *jsonx.Object) (out string, failed int, missing []s
 // ours (the rest says what to do), else the last line (where the error ends up).
 func schedCause(out string) string {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	for _, known := range []string{api.APIKeyRevokedMsg, "The API key is in the system keyring, which can't be read now"} {
+	for _, known := range []string{api.MaintenanceMsg, api.APIKeyRevokedMsg, "The API key is in the system keyring, which can't be read now"} {
 		for _, l := range lines {
 			if strings.Contains(l, known) {
 				return l
@@ -869,6 +869,8 @@ func schedCause(out string) string {
 // markup, and the push goes to a phone).
 func schedHint(out string) string {
 	switch {
+	case strings.Contains(out, api.MaintenanceMsg):
+		return "The IsardVDI portal is under maintenance: start them when it ends (isardvdi schedule run NAME)."
 	case strings.Contains(out, api.APIKeyRevokedMsg):
 		return "The portal no longer accepts the API key (a newer one was made). Copy it from the device that has it: isardvdi apikey pull, or isardvdi apikey create --from-browser here."
 	// Go's own message is "API key expired on <date>"; bash's "The API key has expired".

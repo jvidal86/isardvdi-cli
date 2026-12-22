@@ -26,7 +26,14 @@ func (c *creds) Invalidate() { c.invalidated++ }
 
 func client(t *testing.T, h http.HandlerFunc, c *creds) (*Client, *httptest.Server) {
 	t.Helper()
-	srv := httptest.NewTLSServer(h)
+	// The maintenance flag a failed call asks for: off, and not counted as one of the test's calls.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v4/maintenance/status" {
+			w.Write([]byte(`{"enabled":false}`))
+			return
+		}
+		h(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	cl := New(srv.URL, c)
 	cl.HTTP = srv.Client()
@@ -184,5 +191,33 @@ func TestErrorBodyIsCleaned(t *testing.T) {
 	_, err := cl.Call("GET", "/x", nil)
 	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\u009b") {
 		t.Errorf("server text reached the terminal raw: %q", err)
+	}
+}
+
+// During maintenance the portal refuses every token: the error says "maintenance" (exit 75 via
+// Temporary), sends no token to the status page, and never retries a sign-in.
+func TestMaintenance(t *testing.T) {
+	for _, kind := range []Kind{APIKey, Login} {
+		var calls, statusAuth atomic.Int32
+		c := &creds{kind: kind, tokens: []string{"K", "K2"}}
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v4/maintenance/status" {
+				if r.Header.Get("Authorization") != "" {
+					statusAuth.Add(1)
+				}
+				w.Write([]byte(`{"enabled":true}`))
+				return
+			}
+			calls.Add(1)
+			http.Error(w, `{"description":"Error when decoding token"}`, 401)
+		}))
+		t.Cleanup(srv.Close)
+		cl := New(srv.URL, c)
+		cl.HTTP = srv.Client()
+		_, err := cl.Call("GET", "/x", nil)
+		var he *HTTPError
+		if !errors.As(err, &he) || !he.Temporary() || err.Error() != MaintenanceMsg || calls.Load() != 1 || c.invalidated != 0 || statusAuth.Load() != 0 {
+			t.Errorf("kind %d: %v calls=%d invalidated=%d", kind, err, calls.Load(), c.invalidated)
+		}
 	}
 }

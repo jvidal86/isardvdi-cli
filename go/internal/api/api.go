@@ -45,14 +45,23 @@ type HTTPError struct {
 	Method, Path string
 	Status       int
 	Body         string
+	Maintenance  bool // the portal said it is under maintenance (its answer means nothing then)
 }
 
+// MaintenanceMsg: what a failed call says while the portal is under maintenance. During one the
+// portal refuses every token (401 "Error when decoding token"), which otherwise reads as a dead
+// API key. The schedule log and its notifications look for this text (as bash does).
+const MaintenanceMsg = "The IsardVDI portal is under maintenance: try again when it ends (its login page says until when)."
+
 func (e *HTTPError) Error() string {
+	if e.Maintenance {
+		return MaintenanceMsg
+	}
 	return fmt.Sprintf("HTTP %03d on %s %s: %s", e.Status, e.Method, e.Path, sanitize.Clean(e.Body))
 }
 
-// Temporary: worth retrying (no answer, or a server error). Anything else won't get better.
-func (e *HTTPError) Temporary() bool { return e.Status == 0 || e.Status >= 500 }
+// Temporary: worth retrying (no answer, a server error, maintenance). Anything else won't get better.
+func (e *HTTPError) Temporary() bool { return e.Maintenance || e.Status == 0 || e.Status >= 500 }
 
 // Client calls one IsardVDI server.
 type Client struct {
@@ -154,6 +163,11 @@ func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
 			return nil, err
 		}
 		status, out = c.send(method, path, body, jwt)
+		// Before reading a failure as a rejected key (or retrying a sign-in, which would log the
+		// browser out), ask the portal whether it is simply under maintenance.
+		if (status < 200 || status > 299) && attempt == 1 && c.inMaintenance() {
+			return nil, &HTTPError{Method: method, Path: path, Status: status, Body: string(out), Maintenance: true}
+		}
 		if status == 401 || status == 403 {
 			if c.Creds.Kind() == Portal {
 				return nil, fmt.Errorf("The portal rejected the browser token (HTTP %d): %s\nCopy a fresh cookie value right before pasting and retry.", status, sanitize.Clean(string(out)))
@@ -173,6 +187,29 @@ func (c *Client) Call(method, path string, body []byte) ([]byte, error) {
 		return nil, &HTTPError{Method: method, Path: path, Status: status, Body: string(out)}
 	}
 	return out, nil
+}
+
+// inMaintenance: the portal's own public flag (GET /api/v4/maintenance/status, no token sent:
+// {"enabled":true} during maintenance). No answer, or any other answer, counts as no.
+func (c *Client) inMaintenance() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+"/api/v4/maintenance/status", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return false
+	}
+	var v struct {
+		Enabled bool `json:"enabled"`
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&v) == nil && v.Enabled
 }
 
 // send returns the status (0: no answer) and the body, or the reason there was no answer.

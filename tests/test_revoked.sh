@@ -40,4 +40,22 @@ check "network: says no connection" '[[ "$(sched_hint "HTTP 000 on GET /x: netwo
 check "anything else: points to schedule list" '[[ "$(sched_hint "something odd <b>x</b>")" == "See: isardvdi schedule list" ]]'
 check "unknown output: logs the last line" '[[ "$(sched_cause $'"'"'a\nb\nlast'"'"')" == last ]]'
 
+echo "== 4 portal under maintenance (it refuses every token)"
+mkdir -p "$T/binmaint"
+cat > "$T/binmaint/curl" <<'EOF2'
+#!/usr/bin/env bash
+case "$*" in
+    *maintenance/status*) case "$*" in *Authorization*) echo "token sent to the status page" >&2 ;; esac
+                          printf '{"enabled":true}' ;;
+    *) printf '%s\n401' '{"error":"unauthorized","description_code":"unauthorized","description":"Error when decoding token"}' ;;
+esac
+EOF2
+chmod 755 "$T/binmaint/curl"
+( PATH="$T/binmaint:$PATH"; api_call GET /api/v4/items/desktops ) >"$T/out" 2>&1; rc=$?
+check "maintenance: says so, exit 75 (try later), not a dead key" '[[ $rc == 75 ]] && grep -qF "$MAINTENANCE_MSG" "$T/out" && ! grep -q "API key rejected" "$T/out"'
+check "maintenance: no token sent to the status page" '! grep -q "token sent" "$T/out"'
+out=$'Waiting...\n'"$MAINTENANCE_MSG"
+check "maintenance: the log keeps that line" '[[ "$(sched_cause "$out")" == "$MAINTENANCE_MSG" ]]'
+check "maintenance: the push says start them later, not a new key" '[[ "$(sched_hint "$out")" == *"under maintenance"* && "$(sched_hint "$out")" != *apikey* ]]'
+
 finish
